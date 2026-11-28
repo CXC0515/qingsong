@@ -38,6 +38,7 @@ import {
 import Workbench from './features/workbench/Workbench';
 import {assistantSourceRoute} from './domain/assistantSourceRoute';
 import ClassroomTasksWorkspace from './features/classroom-tasks/ClassroomTasksWorkspace';
+import ClassroomRewards from './features/classroom-rewards/ClassroomRewards';
 import VirtualClassroom from './features/classroom/VirtualClassroom';
 import ClassManagement from './features/classes/ClassManagement';
 import StudentManagement from './features/students/StudentManagement';
@@ -130,6 +131,7 @@ export default function App() {
   useEffect(() => { if (activePage === 'workbench') setWorkbenchVisited(true); }, [activePage]);
   const [lessonRoute,setLessonRoute]=useState<LessonRoute|null>(()=>readLessonRoute(authState.user.id));
   const [classroomHeaderTarget,setClassroomHeaderTarget]=useState<HTMLDivElement|null>(null);
+  const [rewardActivityId, setRewardActivityId] = useState<string>();
   const [classroomTaskId, setClassroomTaskId] = useState<string | undefined>(() => readTaskRoute()?.taskId);
   const [classroomTaskStudentId, setClassroomTaskStudentId] = useState<string | undefined>();
   const [taskNavigation, setTaskNavigation] = useState<TaskNavigationContext | null>(null);
@@ -784,12 +786,14 @@ export default function App() {
       onSignOut={signOut}
       onOpenAssistant={() => {setWorkbenchVisited(true);setAssistantOpen(true);}}
       onSelectClass={selectRecordingClass}
-      onSelectPage={setActivePage}
+      onSelectPage={page => { if (page === 'classroom-rewards') setRewardActivityId(undefined); setActivePage(page); }}
       onSelectScheduleSection={setScheduleSection}
       onOpenScheduleTools={() => setScheduleToolsRequest((request) => request + 1)}
       onToggleGroup={toggleGroup}
     >
       {/* Page Router */}
+          {activePage === 'classroom-rewards' && <ClassroomRewards key={rewardActivityId ?? 'toolbox'} classes={classes} students={students}
+            initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardActivityId} />}
           {activePage === 'classroom-tasks' && (
             <ClassroomTasksWorkspace
               students={students}
@@ -838,6 +842,7 @@ export default function App() {
               layoutCache={classroomLayoutCache}
               selectedClassId={selectedClassId}
               onSelectClass={setSelectedClassId}
+              onOpenClassroomRewards={classId => { setSelectedClassId(classId); setRewardActivityId(undefined); setActivePage('classroom-rewards'); }}
               onOpenClassroomTasks={classId => openClassroomTask(undefined, classId)}
               onCreateClass={() => setActivePage('class-mgmt')}
               onManageStudent={(studentId) => {
@@ -989,6 +994,7 @@ export default function App() {
           {(activePage === 'diagnosis-workspace' || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'diagnosis-workspace')) && (
             <div className={activePage === 'diagnosis-workspace' ? 'contents' : 'hidden'} aria-hidden={activePage !== 'diagnosis-workspace'}>
             <DiagnosisWorkspace
+              onOpenRewardActivity={id => { setRewardActivityId(id); setActivePage('classroom-rewards'); }}
               active={activePage === 'diagnosis-workspace'}
               students={students}
               classes={classes}

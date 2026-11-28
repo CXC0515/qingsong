@@ -26,6 +26,8 @@ import { logEvent } from './observability/logger';
 import gradingTasksRouter from './routes/gradingTasks';
 import rosterRouter from './routes/roster';
 import classroomRouter from './routes/classroom';
+import { rewardImportLimitBytes } from '../src/domain/classroomRewards';
+import classroomRewardsRouter from './routes/classroomRewards';
 import classroomTasksRouter from './routes/classroomTasks';
 import gradingTaskManagementRouter from './routes/gradingTaskManagement';
 import resourcesRouter from './routes/resources';
@@ -113,14 +115,17 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   });
   app.all('/api/auth/*splat', toNodeHandler(auth));
 
-  // Only image-bearing native prompt RPCs need a larger encoded body. Keep all
-  // other API payloads at the existing bound; raw uploads remain streaming.
+  // Larger payloads are limited to the authenticated routes that consume them.
   const ordinaryJson = express.json({ limit: '1mb' });
   const attachmentJson = express.json({ limit: '30mb' });
+  const rewardImportJson = express.json({ limit: rewardImportLimitBytes });
   app.use((request, response, next) => {
     const endpoint = request.path;
     if (endpoint === '/api/assistant/official/api/session/prompt' || endpoint === '/api/assistant/official/api/session/updateQueue') {
       return requireAuthenticatedWorkspace(request, response, () => requireNativeSameOriginMutation(request, response, () => attachmentJson(request, response, next)));
+    }
+    if (endpoint === '/api/classroom-rewards/import' || endpoint === '/api/classroom-rewards/import/preview') {
+      return requireAuthenticatedWorkspace(request, response, () => requireSameOriginMutation(request, response, () => rewardImportJson(request, response, next)));
     }
     return ordinaryJson(request, response, next);
   });
@@ -141,6 +146,7 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   app.use('/api', rosterRouter);
   app.use('/api', classroomRouter);
   app.use('/api', classroomTasksRouter);
+  app.use('/api', classroomRewardsRouter);
   app.use('/api', classroomBehaviorRouter);
   app.use('/api', gradingTaskManagementRouter);
   app.use('/api/grading-tasks', gradingTasksRouter);
