@@ -12,9 +12,17 @@ import { RewardRecords } from './RewardRecords';
 import { outcomeLabel, RewardStage } from './RewardStage';
 import './rewards.css';
 
-type View = 'setup' | 'catalogue' | 'packages' | 'history' | 'import';
+type View = 'setup' | 'settings' | 'history' | 'import';
+type SettingsView = 'catalogue' | 'packages';
 const views: Array<{ value: View; label: string }> = [
-  { value: 'setup', label: '新建抽奖' }, { value: 'catalogue', label: '奖品池' }, { value: 'packages', label: '奖品套餐' }, { value: 'history', label: '活动记录' }, { value: 'import', label: '导入记录' },
+  { value: 'setup', label: '新建抽奖' },
+  { value: 'settings', label: '奖品设置' },
+  { value: 'history', label: '活动记录' },
+  { value: 'import', label: '导入记录' },
+];
+const settingsViews: Array<{ value: SettingsView; label: string }> = [
+  { value: 'catalogue', label: '奖品池' },
+  { value: 'packages', label: '奖品套餐' },
 ];
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
@@ -27,6 +35,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [classId, setClass] = useState(initialClassId);
   const [participantIds, setParticipants] = useState(() => idsFor(students, initialClassId));
   const [view, setView] = useState<View>('setup');
+  const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
@@ -259,20 +268,27 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         <GlassButton disabled={busy || !classId || !participantIds.length || !available} onClick={() => void start('offline')}>下载离线 HTML</GlassButton>
       </div>
     </>}
-    {view === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} onSave={saveCataloguePrize} />}
-    {view === 'packages' && <section className="qr-box space-y-3">
-      <div className="qr-list-row">
-        <label className="text-sm font-semibold">我的奖品套餐
-          <select className="qr-input" disabled={busy} value={managedPackage?.id ?? ''} onChange={event => selectManagedPackage(event.target.value)}>
-            <option value="">新建套餐</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        <div className="qr-actions">
-          {managedPackage && <GlassButton disabled={busy} onClick={() => openPackage(managedPackage)}>更新原套餐</GlassButton>}
-          <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
+    {view === 'settings' && <section aria-label="奖品设置内容" className="space-y-3">
+      <GlassSegments label="奖品设置" value={settingsView} options={settingsViews} onChange={next => {
+        setSettingsView(next);
+        setError('');
+        setNotice('');
+      }} />
+      {settingsView === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} onSave={saveCataloguePrize} />}
+      {settingsView === 'packages' && <section className="qr-box space-y-3">
+        <div className="qr-list-row">
+          <label className="text-sm font-semibold">我的奖品套餐
+            <select className="qr-input" disabled={busy} value={managedPackage?.id ?? ''} onChange={event => selectManagedPackage(event.target.value)}>
+              <option value="">新建套餐</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <div className="qr-actions">
+            {managedPackage && <GlassButton disabled={busy} onClick={() => openPackage(managedPackage)}>更新原套餐</GlassButton>}
+            <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
+          </div>
         </div>
-      </div>
-      <PoolEditor pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
+        <PoolEditor pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
+      </section>}
     </section>}
     {view === 'history' && <>
       <div className="qr-fields">
@@ -322,9 +338,9 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       <form className="space-y-3" onSubmit={event => {
         event.preventDefault();
         void run(async () => {
-          const saved = await rewardsApi.savePackage({ ...packageDialog, pool: view === 'packages' ? managedPool : pool });
+          const saved = await rewardsApi.savePackage({ ...packageDialog, pool: view === 'settings' ? managedPool : pool });
           setPackages(items => [...items.filter(item => item.id !== saved.id), saved]);
-          if (view === 'packages') setManagedPackage(saved);
+          if (view === 'settings') setManagedPackage(saved);
           else setPackageId(saved.id);
           setPackageDialog(null);
           setNotice('奖池套餐已保存。');
