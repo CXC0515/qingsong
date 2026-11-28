@@ -274,7 +274,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         setError('');
         setNotice('');
       }} />
-      {settingsView === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} onSave={saveCataloguePrize} />}
+      {settingsView === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} error={error} onSave={saveCataloguePrize} />}
       {settingsView === 'packages' && <section className="qr-box space-y-3">
         <div className="qr-list-row">
           <label className="text-sm font-semibold">我的奖品套餐

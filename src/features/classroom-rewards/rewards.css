@@ -53,3 +53,16 @@
   .qr-prize-fields label:first-child { grid-column:1 / -1 }
   .qr-prize-actions { grid-template-columns:44px }
 }
+
+.qr-catalogue-tags { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; margin:0; padding:0; list-style:none }
+.qr-catalogue-tags > li { min-width:0; max-width:100% }
+.qr-catalogue-tag.qs-glass { border-radius:var(--lg-radius,22px) }
+.qr-catalogue-tag button {
+  display:flex; align-items:center; gap:7px; max-width:100%; min-height:44px;
+  padding:7px 13px; border-radius:inherit; text-align:start; font-size:14px; font-weight:600;
+  line-height:1.35; cursor:pointer;
+}
+.qr-catalogue-tag button > svg { flex:none }
+.qr-catalogue-tag button > span { min-width:0; overflow-wrap:anywhere }
+.qr-catalogue-tag button:hover:not(:disabled) { background:color-mix(in srgb,var(--qr-tier-edge) 36%,transparent) }
+.qr-catalogue-tag button:disabled { cursor:default }
