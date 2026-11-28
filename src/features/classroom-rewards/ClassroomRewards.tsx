@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import ClassPicker from '../../components/ClassPicker';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
-import { defaultPool, distribution, games, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
+import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
 import { downloadFile } from './download';
@@ -12,13 +11,12 @@ import { RewardRecords } from './RewardRecords';
 import { outcomeLabel, RewardStage } from './RewardStage';
 import './rewards.css';
 
-type View = 'setup' | 'settings' | 'history' | 'import';
+type View = 'setup' | 'settings' | 'history';
 type SettingsView = 'catalogue' | 'packages';
 const views: Array<{ value: View; label: string }> = [
   { value: 'setup', label: '新建抽奖' },
   { value: 'settings', label: '奖品设置' },
   { value: 'history', label: '活动记录' },
-  { value: 'import', label: '导入记录' },
 ];
 const settingsViews: Array<{ value: SettingsView; label: string }> = [
   { value: 'catalogue', label: '奖品池' },
@@ -36,6 +34,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [participantIds, setParticipants] = useState(() => idsFor(students, initialClassId));
   const [view, setView] = useState<View>('setup');
   const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
+  const [stageOpen, setStageOpen] = useState(false);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
@@ -49,8 +48,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(dateNow);
   const [passes, setPasses] = useState(1);
-  const [activityList, setActivityList] = useState<Activity[]>([]);
+  const [activityList, setActivityList] = useState<Activity[] | null>(null);
+  const [historyError, setHistoryError] = useState('');
   const [filter, setFilter] = useState({ classId: '', from: '', to: '' });
+  const [importOpen, setImportOpen] = useState(false);
   const [file, setFile] = useState<unknown>(null);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof rewardsApi.import>> | null>(null);
   const [imported, setImported] = useState(false);
@@ -96,10 +97,19 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     });
   }, [initialActivityId]);
 
-  async function readList() {
+  useEffect(() => {
+    if (view !== 'history') return;
+    let current = true;
     const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
-    setActivityList(await rewardsApi.activities(query));
-  }
+    setActivityList(null);
+    setHistoryError('');
+    void rewardsApi.activities(query).then(items => {
+      if (current) setActivityList(items);
+    }).catch(error => {
+      if (current) setHistoryError((error as Error).message);
+    });
+    return () => { current = false; };
+  }, [view, filter]);
 
   function selectClass(id: string) {
     setClass(id);
@@ -114,7 +124,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
 
   async function start(source: Activity['source']) {
     await run(async () => {
-      const config: Omit<StartActivity, 'id'> = { source, classId, participantIds, pool, game, date, name, reason, passes };
+      const config: Omit<StartActivity, 'id'> = { source, classId, participantIds: selectedRoster.map(student => student.id), pool, game, date, name, reason, passes };
       const key = JSON.stringify(config);
       if (createAttempt.current?.key !== key) createAttempt.current = { key, id: crypto.randomUUID() };
       const activity = await rewardsApi.create({ ...config, id: createAttempt.current.id });
@@ -122,7 +132,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         const blob = await rewardsApi.html(activity.id);
         downloadFile(activity.name + '-' + activity.date + '.html', blob);
         setNotice('已发起下载，请确认 HTML 已保存。');
-      } else await readDetail(activity.id);
+      } else {
+        await readDetail(activity.id);
+        setStageOpen(true);
+      }
       createAttempt.current = null;
     });
   }
@@ -157,8 +170,11 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     const byStudent = new Map(activity.participants.map(student => [student.id, student]));
     return <div className="qr-workspace space-y-4" aria-busy={busy}>
       <div className="qr-actions">
-        <GlassButton onClick={() => { setDetail(null); setError(''); setNotice(''); }}>返回工具箱</GlassButton>
-        <GlassButton disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>重新读取</GlassButton>
+        <GlassButton onClick={() => { setDetail(null); setStageOpen(false); setError(''); setNotice(''); }}>{view === 'history' ? '返回活动记录' : '返回工具箱'}</GlassButton>
+        {stageOpen && <GlassButton disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>重新读取</GlassButton>}
+        {activity.source === 'online' && !stageOpen &&
+          (activity.pending || (nextParticipant(activity, rounds) && distribution(activity.pool, rounds, activity.game).length > 0)) &&
+          <GlassButton disabled={busy} onClick={() => setStageOpen(true)}>继续抽奖</GlassButton>}
         {activity.source === 'offline' && <GlassButton disabled={busy} onClick={() => void run(async () =>
           downloadFile(activity.name + '-' + activity.date + '.html', await rewardsApi.html(activity.id)))}>下载原 HTML</GlassButton>}
       </div>
@@ -168,7 +184,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       </div>
       {error && <p role="alert" className="qr-message">{error}</p>}
       {notice && <p role="status" className="qr-message">{notice}</p>}
-      {activity.source === 'online' && <RewardStage key={activity.id} activity={activity} pool={activity.pool} rounds={rounds} pending={activity.pending} busy={busy}
+      {activity.source === 'online' && stageOpen && <RewardStage key={activity.id} activity={activity} pool={activity.pool} rounds={rounds} pending={activity.pending} busy={busy}
         onDraw={() => void run(async () => {
           const after = rounds.at(-1)?.sequence ?? 0;
           const key = activity.id + ':' + after;
@@ -205,23 +221,43 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   return <div className="qr-workspace space-y-4" aria-busy={busy}>
     <GlassSegments label="课堂工具箱" value={view} options={views} onChange={next => {
       setView(next); setError(''); setNotice('');
-      if (next === 'history') void run(readList);
     }} />
-    {error && <div role="alert" className="qr-message">{error}</div>}
+    {error && !importOpen && <div role="alert" className="qr-message">{error}</div>}
     {notice && <div role="status" className="qr-message">{notice}</div>}
     {view === 'setup' && <>
-      <section className="qr-box space-y-3">
-        <h2 className="font-semibold">活动信息</h2>
-        <div className="qr-fields">
-          <label>活动名称<input className="qr-input" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
-          <label>日期<input className="qr-input" type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
-          <label>发奖原因（选填）<input className="qr-input" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <section className="qr-box qr-start space-y-3">
+        <div className="qr-start-fields">
+          <label>班级<select className="qr-input" value={classId} onChange={event => selectClass(event.target.value)}>
+            <option value="">选择班级</option>{activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
+          <label>奖品套餐<select className="qr-input" aria-label="套用奖池套餐" disabled={busy} value={packageId} onChange={event => {
+            const selected = packages.find(item => item.id === event.target.value);
+            setPackageId(event.target.value);
+            setPool(selected ? structuredClone(selected.pool) : defaultPool());
+          }}><option value="">空白奖池</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>玩法<select className="qr-input" value={game} onChange={event => setGame(event.target.value as Game)}>
-            {Object.entries(games).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
-          <label>每人轮次<input className="qr-input" type="number" min={1} max={20} value={passes} onChange={event => setPasses(Number(event.target.value))} /></label>
+            {Object.entries(games).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+          </select></label>
         </div>
-        <ClassPicker classes={activeClasses} value={classId} onChange={selectClass} />
-        <details><summary className="min-h-11 cursor-pointer py-2">参与名单（{participantIds.length} 人）</summary>
+        <div className="qr-start-footer">
+          <p className="text-sm">{selectedRoster.length} 人参加　可抽 {available} 份
+            {plannedDraws > 0 && available < plannedDraws && (
+              <span className="block">计划最多抽 {plannedDraws} 次。{available ? '抽完即停。' : '请套用套餐或调整本场奖池。'}</span>
+            )}
+          </p>
+          <div className="qr-actions">
+            <GlassButton variant="primary" disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => void start('online')}>在线开抽</GlassButton>
+            <GlassButton disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => void start('offline')}>下载离线 HTML</GlassButton>
+          </div>
+        </div>
+      </section>
+      <div className="qr-start-options">
+        <details className="qr-box">
+          <summary className="min-h-11 cursor-pointer py-2">调整本场奖池</summary>
+          <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
+          <GlassButton disabled={busy} onClick={() => openPackage()}>{selectedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
+        </details>
+        <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人）</summary>
           <div className="qr-actions">
             <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选并按学号排列</GlassButton>
             <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
@@ -248,24 +284,15 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
               </div>;
             })}
         </details>
-      </section>
-      <section className="qr-box space-y-3">
-        <div className="qr-list-row">
-          <label className="text-sm font-semibold">本场奖池
-            <select className="qr-input" aria-label="套用奖池套餐" disabled={busy} value={packageId} onChange={event => {
-              const selected = packages.find(item => item.id === event.target.value);
-              setPackageId(event.target.value);
-              setPool(selected ? structuredClone(selected.pool) : defaultPool());
-            }}><option value="">空白奖池</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-          </label>
-          <GlassButton disabled={busy} onClick={() => openPackage()}>{selectedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
-        </div>
-        <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
-      </section>
-      {plannedDraws > 0 && available < plannedDraws && <p className="text-sm">当前可抽 {available} 份，计划最多抽 {plannedDraws} 次。{available > 0 ? '抽完即停。' : '请先添加可抽奖品或「谢谢参与」。'}</p>}
-      <div className="qr-actions">
-        <GlassButton variant="primary" disabled={busy || !classId || !participantIds.length || !available} onClick={() => void start('online')}>在线开抽</GlassButton>
-        <GlassButton disabled={busy || !classId || !participantIds.length || !available} onClick={() => void start('offline')}>下载离线 HTML</GlassButton>
+        <details className="qr-box">
+          <summary className="min-h-11 cursor-pointer py-2">活动信息</summary>
+          <div className="qr-fields">
+            <label>活动名称<input className="qr-input" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
+            <label>日期<input className="qr-input" type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
+            <label>发奖原因（选填）<input className="qr-input" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
+            <label>每人轮次<input className="qr-input" type="number" min={1} max={20} value={passes} onChange={event => setPasses(Number(event.target.value))} /></label>
+          </div>
+        </details>
       </div>
     </>}
     {view === 'settings' && <section aria-label="奖品设置内容" className="space-y-3">
@@ -287,23 +314,33 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
             <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
           </div>
         </div>
-        <PoolEditor pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
+        <PoolEditor key={managedPackage?.id ?? "new"} pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
       </section>}
     </section>}
     {view === 'history' && <>
-      <div className="qr-fields">
-        <ClassPicker classes={classes} value={filter.classId} allowAll onChange={classId => setFilter({ ...filter, classId })} />
+      <div className="qr-history-toolbar">
+        <label>班级<select className="qr-input" value={filter.classId} onChange={event => setFilter({ ...filter, classId: event.target.value })}>
+          <option value="">全部班级</option>{classes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></label>
         <label>起始日期<input type="date" className="qr-input" value={filter.from} onChange={event => setFilter({ ...filter, from: event.target.value })} /></label>
         <label>结束日期<input type="date" className="qr-input" value={filter.to} onChange={event => setFilter({ ...filter, to: event.target.value })} /></label>
+        <GlassButton containerClassName="qr-history-import" disabled={busy} onClick={() => { setError(''); setImportOpen(true); }}>导入离线结果</GlassButton>
       </div>
-      <GlassButton disabled={busy} onClick={() => void run(readList)}>查询活动</GlassButton>
-      {!busy && !activityList.length && <p className="text-sm">暂无活动记录。</p>}
-      <ul className="space-y-2">{activityList.map(activity => <li className="qr-box qr-list-row" key={activity.id}>
-        <span><strong className="block">{activity.name}</strong><span className="text-sm">{activity.className}　{activity.date}　{activity.source === 'offline' ? '离线' : '在线'}</span></span>
-        <GlassButton disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>查看活动</GlassButton>
+      {historyError ? <div role="alert" className="qr-actions">
+        <p className="qr-message">{historyError}</p>
+        <GlassButton onClick={() => setFilter(current => ({ ...current }))}>重试</GlassButton>
+      </div> : !activityList ? <p role="status" className="text-sm">正在读取活动…</p>
+        : !activityList.length && <p className="text-sm">暂无符合筛选条件的活动。</p>}
+      <ul className="qr-activity-list">{activityList?.map(activity => <li key={activity.id}>
+        <button type="button" className="qr-activity-row" disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>
+          <span><strong>{activity.name}</strong><small>{activity.className}　{activity.date}　{games[activity.game]}　{activity.source === 'offline' ? '离线' : '在线'}</small></span>
+          <span aria-hidden="true">›</span>
+        </button>
       </li>)}</ul>
     </>}
-    {view === 'import' && <>
+    {view === 'history' && importOpen && <ResponsiveDialog title="导入离线结果" wide busy={busy} onClose={() => setImportOpen(false)}>
+      <p className="text-sm">选择离线抽奖页面导出的 JSON，核对后导入。</p>
+      {error && <p role="alert" className="qr-message">{error}</p>}
       <label className="block text-sm">选择离线抽奖记录
         <input className="qr-input" type="file" accept=".json,application/json" disabled={busy} onChange={event => {
           const selected = event.target.files?.[0];
@@ -330,10 +367,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
           <GlassButton variant="primary" disabled={busy || imported || !preview.rows.some(row => row.status === 'ready')} onClick={() => void run(async () => {
             setPreview(await rewardsApi.import(file, true)); setImported(true);
           })}>确认导入有效记录</GlassButton>
-          <GlassButton disabled={busy} onClick={() => void run(() => readDetail(preview.activityId))}>查看活动</GlassButton>
+          <GlassButton disabled={busy} onClick={() => void run(async () => { await readDetail(preview.activityId); setImportOpen(false); })}>查看活动</GlassButton>
         </div>
       </>}
-    </>}
+    </ResponsiveDialog>}
     {packageDialog && <ResponsiveDialog title={packageDialog.revision ? '更新原套餐' : '保存为新套餐'} busy={busy} onClose={() => setPackageDialog(null)}>
       <form className="space-y-3" onSubmit={event => {
         event.preventDefault();

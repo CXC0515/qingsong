@@ -66,3 +66,35 @@
 .qr-catalogue-tag button > span { min-width:0; overflow-wrap:anywhere }
 .qr-catalogue-tag button:hover:not(:disabled) { background:color-mix(in srgb,var(--qr-tier-edge) 36%,transparent) }
 .qr-catalogue-tag button:disabled { cursor:default }
+
+.qr-start-fields,.qr-history-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:8px }
+.qr-start-fields label,.qr-history-toolbar label { flex:1 1 145px; min-width:0; font-size:14px }
+.qr-start-fields label:nth-child(2) { flex-grow:2 }
+.qr-start-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px }
+.qr-start-options { display:grid; gap:8px }
+.qr-start-options details { padding-block:0 }
+.qr-start-options details[open] { padding-block-end:12px }
+.qr-start-options details > .qs-button-host { width:fit-content; margin-block-start:10px }
+.qr-history-toolbar .qr-history-import { margin-inline-start:auto }
+.qr-activity-list { display:grid; gap:0; margin:0; padding:0; list-style:none }
+.qr-activity-row {
+  display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; min-height:52px;
+  padding:8px; border-block-end:.5px solid var(--qs-line); border-radius:8px; text-align:start; overflow-wrap:anywhere;
+}
+.qr-activity-row:hover:not(:disabled) { background:var(--palette-3) }
+.qr-activity-row strong,.qr-activity-row small { display:block }
+.qr-activity-row small { font-size:12px; color:var(--qs-muted) }
+@media (max-width:520px) {
+  .qr-start-fields label { flex:1 1 calc(50% - 4px) }
+  .qr-start-fields label:nth-child(2) { flex-grow:1 }
+  .qr-history-toolbar label { flex-basis:calc(50% - 4px) }
+}
+.qr-pool-disclosure { padding-block:0 }
+.qr-pool-disclosure[open] { padding-block-end:12px }
+.qr-pool-disclosure > summary { min-height:44px; padding-block:12px; cursor:pointer; font-size:14px }
+.qr-prize-summary { min-width:0; align-self:center; display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; overflow-wrap:anywhere }
+.qr-prize-summary small { flex:none; font-size:12px; color:var(--qs-muted) }
+.qr-prize-row:has(.qr-prize-summary) .qr-prize-actions { display:flex }
+@container (max-width:360px) {
+  .qr-prize-row:has(.qr-prize-summary) .qr-prize-actions { display:grid; grid-template-columns:repeat(2,44px) }
+}
