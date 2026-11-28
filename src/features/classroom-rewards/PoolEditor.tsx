@@ -1,12 +1,12 @@
 import { useId } from 'react';
-import { ArrowDown, ArrowUp, BookmarkCheck, BookmarkPlus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { GlassButton, GlassSurface } from '../../components/glass/Glass';
 import { tiers, type Pool, type PoolPrize, type CataloguePrize } from '../../domain/classroomRewards';
 
 import { SlotBindings } from './SlotBindings';
 
-export function PoolEditor({ pool, catalogue, onChange, onSavePrize, showBindings }: {
-  pool: Pool; catalogue: CataloguePrize[]; onChange: (pool: Pool) => void; onSavePrize?: (prize: CataloguePrize) => void; showBindings: boolean;
+export function PoolEditor({ pool, catalogue, onChange, showWeights = false, showBindings }: {
+  pool: Pool; catalogue: CataloguePrize[]; onChange: (pool: Pool) => void; showWeights?: boolean; showBindings: boolean;
 }) {
   const weightId = useId();
 
@@ -25,7 +25,7 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize, showBinding
       <label>每人最多中奖<input className="qr-input" type="number" min={1} max={20} value={pool.maxWins} onChange={event => onChange({ ...pool, maxWins: Number(event.target.value) })} /></label>
       <label>谢谢参与份数<input className="qr-input" type="number" min={0} max={10000} value={pool.thanks} onChange={event => onChange({ ...pool, thanks: Number(event.target.value) })} /></label>
     </div>
-    {onSavePrize && <fieldset><legend className="text-sm font-semibold">等级权重</legend>
+    {showWeights && <fieldset><legend className="text-sm font-semibold">等级权重</legend>
       <div className="qr-weight-grid">{tiers.map(tier => {
         const id = weightId + '-' + tier.id;
         return <div className="qr-weight-field" key={tier.id}>
@@ -38,11 +38,8 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize, showBinding
       })}</div>
     </fieldset>}
     <div className="qr-prize-list">
-      {pool.prizes.map((prize, index) => {
-        const saved = catalogue.some(item => item.id === prize.id);
-        const saveLabel = saved ? '更新常用奖品库' : '加入常用奖品库';
-        const BookmarkIcon = saved ? BookmarkCheck : BookmarkPlus;
-        return <fieldset className="qr-box qr-prize-box" aria-label={prize.name || '未命名奖品'} key={prize.id}>
+      {pool.prizes.map((prize, index) => (
+        <fieldset className="qr-box qr-prize-box" aria-label={prize.name || '未命名奖品'} key={prize.id}>
           <div className="qr-prize-row">
             <div className="qr-prize-fields">
               <label>奖品名称<input className="qr-input" value={prize.name} maxLength={120} onChange={event => replace(prize.id, { name: event.target.value })} /></label>
@@ -55,20 +52,16 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize, showBinding
               <GlassButton className="qr-prize-action" aria-label="下移" title="下移" disabled={index === pool.prizes.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} aria-hidden="true" /></GlassButton>
               <GlassButton className="qr-prize-action" aria-label="移除" title="移除" onClick={() => onChange({ ...pool, prizes: pool.prizes.filter(item => item.id !== prize.id),
                 slotBindings: Object.fromEntries(Object.entries(pool.slotBindings).filter(([, id]) => id !== prize.id)) })}><Trash2 size={16} aria-hidden="true" /></GlassButton>
-              {onSavePrize && <GlassButton className="qr-prize-action" aria-label={saveLabel} title={saveLabel} disabled={!prize.name.trim()}
-                onClick={() => onSavePrize({ id: prize.id, name: prize.name, kind: prize.kind, tier: prize.tier })}>
-                <BookmarkIcon size={16} aria-hidden="true" />
-              </GlassButton>}
             </div>
           </div>
-        </fieldset>;
-      })}
+        </fieldset>
+      ))}
     </div>
     <div className="qr-actions">
-      {catalogue.length > 0 && <select className="qr-input qr-select" value="" aria-label="从常用奖品库添加" onChange={event => {
+      {catalogue.length > 0 && <select className="qr-input qr-select" value="" aria-label="从奖品池添加" onChange={event => {
         const prize = catalogue.find(item => item.id === event.target.value);
         if (prize) onChange({ ...pool, prizes: [...pool.prizes, { ...prize, quantity: 1 }] });
-      }}><option value="">从常用奖品库添加</option>{catalogue.filter(prize => !pool.prizes.some(item => item.id === prize.id)).map(prize => <option value={prize.id} key={prize.id}>{prize.name}</option>)}</select>}
+      }}><option value="">从奖品池添加</option>{catalogue.filter(prize => !pool.prizes.some(item => item.id === prize.id)).map(prize => <option value={prize.id} key={prize.id}>{prize.name}</option>)}</select>}
       <GlassButton disabled={pool.prizes.length >= 150} onClick={() => onChange({ ...pool, prizes: [...pool.prizes,
         { id: crypto.randomUUID(), name: '', kind: 'physical', tier: 'uncommon', quantity: 1 }] })}>添加奖品</GlassButton>
     </div>

@@ -7,13 +7,14 @@ import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
 import { downloadFile } from './download';
 import { PoolEditor } from './PoolEditor';
+import { PrizeCatalogue } from './PrizeCatalogue';
 import { RewardRecords } from './RewardRecords';
 import { outcomeLabel, RewardStage } from './RewardStage';
 import './rewards.css';
 
-type View = 'setup' | 'packages' | 'history' | 'import';
+type View = 'setup' | 'catalogue' | 'packages' | 'history' | 'import';
 const views: Array<{ value: View; label: string }> = [
-  { value: 'setup', label: '新建抽奖' }, { value: 'packages', label: '奖池与套餐' }, { value: 'history', label: '活动记录' }, { value: 'import', label: '导入记录' },
+  { value: 'setup', label: '新建抽奖' }, { value: 'catalogue', label: '奖品池' }, { value: 'packages', label: '奖品套餐' }, { value: 'history', label: '活动记录' }, { value: 'import', label: '导入记录' },
 ];
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
@@ -60,7 +61,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     return student ? [student] : [];
   });
   const available = distribution(pool, [], game).reduce((sum, item) => sum + item.quantity, 0);
-  const shortfall = participantIds.length * passes - available;
+  const plannedDraws = selectedRoster.length * passes;
 
   async function run(action: () => Promise<void>) {
     if (working.current) return;
@@ -129,12 +130,17 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     setManagedPool(existing ? structuredClone(existing.pool) : defaultPool());
   }
 
-  function saveCataloguePrize(prize: CataloguePrize) {
-    void run(async () => {
-      await rewardsApi.savePrize(prize);
-      setCatalogue(await rewardsApi.catalogue());
-      setNotice('常用奖品已保存。');
+  async function saveCataloguePrize(prize: CataloguePrize) {
+    let savedSuccessfully = false;
+    await run(async () => {
+      const saved = await rewardsApi.savePrize(prize);
+      setCatalogue(items => items.some(item => item.id === saved.id)
+        ? items.map(item => item.id === saved.id ? saved : item)
+        : [...items, saved]);
+      setNotice('预设奖品已保存。');
+      savedSuccessfully = true;
     });
+    return savedSuccessfully;
   }
 
   if (detail) {
@@ -247,15 +253,16 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </div>
         <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
       </section>
-      {shortfall > 0 && <p className="text-sm">按最多 {participantIds.length * passes} 次抽取计算，还差 {shortfall} 份签。中奖达到上限的学生会跳过后续轮次。</p>}
+      {plannedDraws > 0 && available < plannedDraws && <p className="text-sm">当前可抽 {available} 份，计划最多抽 {plannedDraws} 次。{available > 0 ? '抽完即停。' : '请先添加可抽奖品或「谢谢参与」。'}</p>}
       <div className="qr-actions">
         <GlassButton variant="primary" disabled={busy || !classId || !participantIds.length || !available} onClick={() => void start('online')}>在线开抽</GlassButton>
         <GlassButton disabled={busy || !classId || !participantIds.length || !available} onClick={() => void start('offline')}>下载离线 HTML</GlassButton>
       </div>
     </>}
+    {view === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} onSave={saveCataloguePrize} />}
     {view === 'packages' && <section className="qr-box space-y-3">
       <div className="qr-list-row">
-        <label className="text-sm font-semibold">我的奖池套餐
+        <label className="text-sm font-semibold">我的奖品套餐
           <select className="qr-input" disabled={busy} value={managedPackage?.id ?? ''} onChange={event => selectManagedPackage(event.target.value)}>
             <option value="">新建套餐</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
@@ -265,7 +272,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
           <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
         </div>
       </div>
-      <PoolEditor pool={managedPool} catalogue={catalogue} onChange={setManagedPool} onSavePrize={saveCataloguePrize} showBindings />
+      <PoolEditor pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
     </section>}
     {view === 'history' && <>
       <div className="qr-fields">
