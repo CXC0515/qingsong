@@ -26,7 +26,7 @@ export function Gashapon({ result, spinning, onDraw }: {
       <div className="qr-gacha-base" aria-hidden="true" />
       <div className="qr-gacha-chute" aria-hidden="true" />
       <button type="button" className="qr-gacha-knob" aria-label="转动扭蛋机旋钮" onClick={onDraw} disabled={!onDraw} />
-      {result && <span className="qr-gacha-ball qr-gacha-drop" aria-hidden="true" style={{ '--ball': color } as CSSProperties} />}
+      {(result || spinning) && <span className="qr-gacha-ball qr-gacha-drop" aria-hidden="true" style={{ '--ball': spinning ? undefined : color } as CSSProperties} />}
     </div>
     {result && !spinning && <div className="qr-gacha-drawn" role="status">
       <div className="qr-gacha-opened" style={{ '--prize-color': color } as CSSProperties} aria-hidden="true" />

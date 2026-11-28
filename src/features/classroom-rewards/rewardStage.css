@@ -100,16 +100,8 @@
 .qr-gacha-drop { --ball:#ffa185; opacity: 0; left: 96px; top: 299px; z-index: 3; }
 .qr-gacha-knob::before { content: ""; position: absolute; z-index: 1; top: 27px; left: 15px; width: 10px; height: 10px; border-radius: 50%; background: #fff1c7; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .qr-gacha-machine.qr-gacha-idle { animation: qr-gacha-idle-bob 3s ease-in-out infinite; }
   .qr-gacha-machine.qr-gacha-idle .qr-gacha-hopper .qr-gacha-ball { animation: qr-gacha-idle-capsule 3s ease-in-out infinite; }
   .qr-gacha-machine.qr-gacha-idle .qr-gacha-hopper .qr-gacha-ball:nth-child(even) { animation-delay: 45ms; }
-}
-@keyframes qr-gacha-idle-bob {
-  0%, 43%, 79%, 100% { scale: 1; translate: 0 0; rotate: 0deg; }
-  49% { scale: 1.025 .966; translate: 0 1px; rotate: -1deg; }
-  57% { scale: .982 1.033; translate: 0 -5px; rotate: 1.1deg; }
-  66% { scale: 1.012 .986; translate: 0 1px; rotate: -.5deg; }
-  73% { scale: .995 1.008; translate: 0 -1px; }
 }
 @keyframes qr-gacha-idle-capsule {
   0%, 48%, 77%, 100% { translate: 0 0; rotate: 0deg; }
@@ -117,11 +109,7 @@
   66% { translate: -1px 0; rotate: -3deg; }
   71% { translate: 0 -2px; rotate: 1deg; }
 }
-.qr-gacha-base, .qr-gacha-hopper, .qr-gacha-cap { transform-origin: center bottom; }
-.qr-gacha-running .qr-gacha-base { animation: qr-gacha-machine-bounce 350ms 1660ms both; }
-.qr-gacha-running .qr-gacha-cap, .qr-gacha-running .qr-gacha-hopper { animation: qr-gacha-hopper-kick 350ms 1660ms both; }
 .qr-gacha-running .qr-gacha-knob { animation: qr-gacha-turn 1380ms linear both; }
-.qr-gacha-running .qr-gacha-chute { animation: qr-gacha-chute-bump 300ms 1660ms both; }
 .qr-gacha-running .qr-gacha-drop { animation: qr-gacha-drop 870ms 1290ms both; }
 @keyframes qr-gacha-turn {
   0% { transform: rotate(0); animation-timing-function: ease-out; }
@@ -130,21 +118,6 @@
   78% { transform: rotate(918deg); animation-timing-function: ease-out; }
   93% { transform: rotate(1100deg); animation-timing-function: ease-in-out; }
   100% { transform: rotate(1080deg); }
-}
-@keyframes qr-gacha-machine-bounce {
-  0%,100% { transform: none; }
-  24% { transform: scale(1.045,.95); }
-  58% { transform: scale(.98,1.023); }
-  80% { transform: scale(1.011,.992); }
-}
-@keyframes qr-gacha-hopper-kick {
-  0%,100% { transform: none; }
-  24% { transform: translateY(5px) rotate(-2deg); }
-  58% { transform: translateY(-3px) rotate(1deg); }
-}
-@keyframes qr-gacha-chute-bump {
-  28% { transform: scale(1.08,.88); }
-  66% { transform: scale(.97,1.06); }
 }
 @keyframes qr-gacha-drop {
   0%,12% { opacity: 0; transform: translate(-32px,-45px) rotate(-110deg) scale(.72); }
@@ -253,7 +226,6 @@
 
 /* Shared stage layout */
 .qr-stage { display:grid; grid-template-columns:minmax(0,1fr) minmax(245px,29%); align-items:start; gap:14px; min-width:0 }
-.qr-stage.qr-stage-projecting { grid-template-columns:minmax(0,1fr) }
 .qr-showcase { position:relative; isolation:isolate; display:grid; justify-items:center; align-content:center; gap:11px; min-width:0; overflow:hidden; border:.5px solid #e9dec7; border-radius:25px; color:#40344b; padding:clamp(14px,3vw,25px) 14px 16px; background:linear-gradient(180deg,#fffaee,#fbf3e4) }
 .qr-showcase-slot { background:radial-gradient(ellipse at 50% 47%,#fff9e9 0 24%,#fcf0d7 76%,#f8e9cd); --slot-showcase-width:525px; --slot-showcase-gutter:7px; --slot-handle-share:.12 }
 .qr-showcase-gashapon { background:radial-gradient(ellipse at 51% 30%,#faf6ff 0%,#e9dfff 62%,#d5c5f9 100%); border-color:#d5c5f1 }
@@ -263,6 +235,8 @@
 .qr-stage-context { font-size:14px; color:#514076 }
 .qr-result { font-size:clamp(18px,3vw,34px) }
 .qr-result:empty { position:absolute }
+.qr-gacha-progress { position:absolute; inset:auto 12px 9px; font-size:14px }
+.qr-projection .qr-projection-caption { position:static; min-height:1.5em }
 .qr-stage-controls { display:flex; flex-wrap:wrap; gap:8px; justify-content:center }
 .qr-showcase .qr-stage-controls button,.qr-stage-panel button { min-height:44px; padding:6px 15px; border-radius:14px; border:.5px solid #c5b4e3; background:#f4f0fe; color:#41305f; font:inherit; font-weight:650; cursor:pointer }
 .qr-showcase .qr-stage-controls .qr-main-button { min-width:min(125px,100%); background:#5e3fb7; border-color:#412882; box-shadow:0 3px #412882; color:white }
@@ -281,6 +255,7 @@
 .qr-stage-panel li span:last-child { flex:none }
 .qr-stage-panel .qr-stage-stock-name { display:flex; align-items:center; gap:6px; flex:1; min-width:0 }
 .qr-stage-projection-button { justify-self:start; padding:0; border:0; background:none }
+.qr-stage-projection-button p { margin-block-start:6px }
 .qr-projection { min-height:96dvh; box-sizing:border-box; font-family:system-ui,sans-serif }
 .qr-wheel-disc { transform-box:fill-box; transform-origin:center; transition-property:transform; transition-timing-function:cubic-bezier(.12,.63,.13,1) }
 .qr-gacha-scene { min-height:400px }
@@ -308,7 +283,7 @@
 @media (max-width:760px) { .qr-stage { grid-template-columns:minmax(0,1fr) } }
 @media (max-height:560px),(max-width:500px) {
   .qr-gacha-scene { min-height:275px }
-  .qr-gacha-machine { scale:.72; margin-block:-54px }
+  .qr-gacha-machine { transform:scale(.72); margin-block:-54px }
   .qr-showcase-slot { --slot-showcase-width:365px }
 }
 @media (prefers-reduced-motion:reduce) {

@@ -60,14 +60,14 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
 }) {
   const [revealed, setRevealed] = useState(pending?.id);
   const iconPrefix = useSlotArtPrefix();
-  const [projection, setProjection] = useState(false);
-  const surface = useRef<HTMLDivElement>(null);
+  const [projectionMessage, setProjectionMessage] = useState('');
+  const projectionWindow = useRef<Window | null>(null);
   const entries = distribution(pool, rounds, activity.game);
   const student = activity.participants.find(item => item.id === pending?.studentId) ?? nextParticipant(activity, rounds);
   const publicResult = pending ?? rounds.filter(round => round.outcome !== 'cancelled').at(-1);
   const publicStudent = activity.participants.find(item => item.id === publicResult?.studentId);
   const spinning = Boolean(pending && revealed !== pending.id && !matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const canDraw = !projection && !busy && !pending && !!student && entries.length > 0;
+  const canDraw = !busy && !pending && !!student && entries.length > 0;
   const rotation = pending ? 1440 - angleFor(entries, pending.prize.id) : 0;
   const channel = useRef<BroadcastChannel | null>(null);
 
@@ -100,38 +100,48 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
     return () => active?.removeEventListener('message', listener);
   });
 
-  function toggleProjection() {
-    if (projection) { setProjection(false); return; }
+  function openProjection() {
+    if (typeof BroadcastChannel === 'undefined') {
+      setProjectionMessage('当前浏览器无法同步投屏。可以在这里继续抽奖。');
+      return;
+    }
+    if (projectionWindow.current && !projectionWindow.current.closed) {
+      projectionWindow.current.focus();
+      return;
+    }
     const url = new URL(window.location.href);
     url.searchParams.set('rewardProjection', activity.id);
-    if (typeof BroadcastChannel === 'undefined') { setProjection(true); return; }
     const tab = window.open(url, '_blank');
-    if (!tab) { setProjection(true); surface.current?.scrollIntoView({ block: 'center' }); return; }
+    if (!tab) {
+      setProjectionMessage('投屏窗口被浏览器拦截。允许弹出窗口后重试，也可以在这里继续抽奖。');
+      return;
+    }
     tab.opener = null;
+    projectionWindow.current = tab;
+    setProjectionMessage('投屏已在新窗口打开。请把该窗口移到投影屏，在这里继续抽奖。');
   }
 
-  return <div className={'qr-stage' + (projection ? ' qr-stage-projecting' : '')} ref={surface}>
+  return <div className="qr-stage">
     <section className={'qr-showcase qr-showcase-' + activity.game} aria-label="开奖">
-      <p className="qr-stage-context">{projection ? activity.name : student ? '轮到 ' + student.name : '轮次已完成'}</p>
+      <p className="qr-stage-context">{student ? '轮到 ' + student.name : '轮次已完成'}</p>
       <h3 className="qr-stage-title">{stageTitle[activity.game]}</h3>
       {activity.game === 'wheel' && <Wheel entries={entries} rotation={rotation} spinning={spinning} />}
-      {activity.game === 'gashapon' && <Gashapon result={projection ? publicState.capsule : pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : projection ? publicState.symbol : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      <p className="qr-result" aria-live="polite">{spinning ? '开奖中…' : pending
-        ? activity.game !== 'gashapon' && pending.prize.name
-        : projection ? activity.game !== 'gashapon' && publicResult && [publicStudent?.name, publicResult.prize.name].join('　')
-        : student && !entries.length ? '可抽奖品已用完' : ''}</p>
+      {activity.game === 'gashapon' && <Gashapon result={pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
+      {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
+      <p className={'qr-result' + (activity.game === 'gashapon' && spinning ? ' qr-gacha-progress' : '')} aria-live="polite">
+        {spinning ? '开奖中…' : pending ? activity.game !== 'gashapon' && pending.prize.name
+          : student && !entries.length ? '可抽奖品已用完' : ''}
+      </p>
       <div className="qr-stage-controls">
-        {!projection && !pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
-        {!projection && spinning && <button onClick={() => setRevealed(pending?.id)}>直接揭晓</button>}
-        {!projection && pending && !spinning && <>
+        {!pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
+        {spinning && <button onClick={() => setRevealed(pending?.id)}>直接揭晓</button>}
+        {pending && !spinning && <>
           <button disabled={busy} onClick={() => onFinish(true)}>取消结果</button>
           <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
         </>}
-        {projection && <button onClick={toggleProjection}>退出投屏</button>}
       </div>
     </section>
-    {!projection && <aside className="qr-stage-aside" aria-label="教师操作">
+    <aside className="qr-stage-aside" aria-label="教师操作">
       <section className="qr-stage-panel qr-stage-current">
         <h4>当前学生</h4><strong>{student ? student.name : '轮次已完成'}</strong>
         <p>第 {rounds.length + (student ? 1 : 0)} 轮</p>
@@ -153,8 +163,11 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
           </li>;
         })}</ol>
       </details>
-      <div className="qr-stage-controls qr-stage-projection-button qr-stage-panel"><button onClick={toggleProjection}>打开投屏</button></div>
-    </aside>}
+      <div className="qr-stage-panel qr-stage-projection-button">
+        <button onClick={openProjection}>打开投屏</button>
+        {projectionMessage && <p role="status">{projectionMessage}</p>}
+      </div>
+    </aside>
   </div>;
 }
 
@@ -175,6 +188,6 @@ export function Projection({ id }: { id: string }) {
     {state?.game === 'wheel' && <Wheel entries={state.entries} rotation={state.rotation} spinning={state.spinning} />}
     {state?.game === 'gashapon' && <Gashapon result={state.capsule} spinning={state.spinning} />}
     {state?.game === 'slot' && <SlotMachine symbol={state.symbol} spinning={state.spinning} />}
-    <p className="qr-result" aria-live="polite">{state?.spinning ? '开奖中…' : state?.result && (state.game === 'gashapon' ? state.result.student : [state.result.student, state.result.prize].join('　'))}</p>
+    <p className={'qr-result' + (state?.game === 'gashapon' ? ' qr-projection-caption' : '')} aria-live="polite">{state?.spinning ? '开奖中…' : state?.result && (state.game === 'gashapon' ? state.result.student : [state.result.student, state.result.prize].join('　'))}</p>
   </main>;
 }
