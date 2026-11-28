@@ -3,8 +3,8 @@ import { tiers, type Pool, type PoolPrize, type CataloguePrize } from '../../dom
 
 import { SlotBindings } from './SlotBindings';
 
-export function PoolEditor({ pool, catalogue, onChange, onSavePrize }: {
-  pool: Pool; catalogue: CataloguePrize[]; onChange: (pool: Pool) => void; onSavePrize: (prize: CataloguePrize) => void;
+export function PoolEditor({ pool, catalogue, onChange, onSavePrize, showBindings }: {
+  pool: Pool; catalogue: CataloguePrize[]; onChange: (pool: Pool) => void; onSavePrize?: (prize: CataloguePrize) => void; showBindings: boolean;
 }) {
   function replace(id: string, changes: Partial<PoolPrize>) {
     const slotBindings = { ...pool.slotBindings };
@@ -21,10 +21,10 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize }: {
       <label>每人最多中奖<input className="qr-input" type="number" min={1} max={20} value={pool.maxWins} onChange={event => onChange({ ...pool, maxWins: Number(event.target.value) })} /></label>
       <label>谢谢参与份数<input className="qr-input" type="number" min={0} max={10000} value={pool.thanks} onChange={event => onChange({ ...pool, thanks: Number(event.target.value) })} /></label>
     </div>
-    <fieldset><legend className="text-sm font-semibold">等级权重</legend>
+    {onSavePrize && <fieldset><legend className="text-sm font-semibold">等级权重</legend>
       <div className="qr-fields">{tiers.map(tier => <label key={tier.id}>{tier.label}<input className="qr-input" type="number" min={0} max={1000} value={pool.weights[tier.id]}
         onChange={event => onChange({ ...pool, weights: { ...pool.weights, [tier.id]: Number(event.target.value) } })} /></label>)}</div>
-    </fieldset>
+    </fieldset>}
     {pool.prizes.map((prize, index) => <fieldset className="qr-box space-y-2" key={prize.id}>
       <div className="qr-fields">
         <label>奖品名称<input className="qr-input" value={prize.name} maxLength={120} onChange={event => replace(prize.id, { name: event.target.value })} /></label>
@@ -35,9 +35,9 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize }: {
       <div className="qr-actions">
         <GlassButton disabled={index === 0} onClick={() => move(index, -1)}>上移</GlassButton>
         <GlassButton disabled={index === pool.prizes.length - 1} onClick={() => move(index, 1)}>下移</GlassButton>
-        <GlassButton disabled={!prize.name.trim()} onClick={() => onSavePrize({ id: prize.id, name: prize.name, kind: prize.kind, tier: prize.tier })}>
+        {onSavePrize && <GlassButton disabled={!prize.name.trim()} onClick={() => onSavePrize({ id: prize.id, name: prize.name, kind: prize.kind, tier: prize.tier })}>
           {catalogue.some(item => item.id === prize.id) ? '更新常用奖品' : '保存为常用奖品'}
-        </GlassButton>
+        </GlassButton>}
         <GlassButton onClick={() => onChange({ ...pool, prizes: pool.prizes.filter(item => item.id !== prize.id),
           slotBindings: Object.fromEntries(Object.entries(pool.slotBindings).filter(([, id]) => id !== prize.id)) })}>移除</GlassButton>
       </div>
@@ -50,6 +50,6 @@ export function PoolEditor({ pool, catalogue, onChange, onSavePrize }: {
       <GlassButton disabled={pool.prizes.length >= 150} onClick={() => onChange({ ...pool, prizes: [...pool.prizes,
         { id: crypto.randomUUID(), name: '', kind: 'physical', tier: 'uncommon', quantity: 1 }] })}>添加奖品</GlassButton>
     </div>
-    <details><summary className="min-h-11 cursor-pointer py-2">老虎机图案配对</summary><SlotBindings pool={pool} onChange={onChange} /></details>
+    {showBindings && <SlotBindings pool={pool} onChange={onChange} />}
   </div>;
 }

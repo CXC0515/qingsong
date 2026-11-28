@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { distribution, games, nextParticipant, remainingPrizes, tiers, type Activity, type Pending, type Pool, type Round } from '../../domain/classroomRewards';
+import { distribution, nextParticipant, remainingPrizes, tiers, type Activity, type Pending, type Pool, type Round } from '../../domain/classroomRewards';
 import { Gashapon, SlotMachine } from './RewardMachines';
+import { SlotArt, SlotIcon, useSlotArtPrefix } from './SlotIcon';
 import './rewardStage.css';
 
 type Entries = ReturnType<typeof distribution>;
@@ -18,32 +19,47 @@ const outcomeLabel = { won: '中奖', thanks: '谢谢参与', cancelled: '已取
 export { outcomeLabel };
 
 function Wheel({ entries, rotation, spinning }: { entries: Entries; rotation: number; spinning: boolean }) {
+  const turn = Math.PI * 2;
+  const point = (angle: number, radius: number) => [Math.sin(angle) * radius, -Math.cos(angle) * radius];
   let angle = 0;
-  const stops = entries.map(entry => {
-    const start = angle;
-    angle += entry.probability * 360;
-    return { start, end: angle, color: tiers.find(tier => tier.id === entry.tier)!.color };
-  });
-  const background = stops.length ? 'conic-gradient(' + stops.map(stop => stop.color + ' ' + stop.start + 'deg ' + stop.end + 'deg').join(',') + ')' : '#eee8d6';
-  return <div className="qr-wheel-stand" aria-hidden="true">
-    <div className="qr-wheel-pointer" />
-    <div className="qr-wheel" style={{ background, transform: 'rotate(' + rotation + 'deg)', transitionDuration: spinning ? '1650ms' : '0ms' }}>
-      {stops.map(({ start, end }, index) => {
-        if (end - start < 9) return null;
-        const radians = (start + end) * Math.PI / 360;
-        return <span key={entries[index].id} style={{ left: (50 + 34 * Math.sin(radians)) + '%', top: (50 - 34 * Math.cos(radians)) + '%' }}>{index + 1}</span>;
-      })}
-      <b className="qr-wheel-hub">★</b>
+  return <div className="qr-wheel-machine" aria-hidden="true">
+    <span className="qr-wheel-sparkle" /><span className="qr-wheel-sparkle" />
+    <div className="qr-wheel-stand" />
+    <div className="qr-wheel-head">
+      <svg viewBox="-200 -200 400 400" className="qr-wheel-disc"
+        style={{ transform: 'rotate(' + rotation + 'deg)', transitionDuration: spinning ? '1650ms' : '0ms' }}>
+        <circle r="199" fill="#e39b50" /><circle r="192" fill="#ffce79" /><circle r="177" fill="#fff8e7" />
+        <circle r="171" fill="#f1e6d1" />
+        {entries.map((entry, index) => {
+          const start = angle;
+          const width = entry.probability * turn;
+          angle += width;
+          const [x, y] = point((start + angle) / 2, 116);
+          const color = tiers.find(tier => tier.id === entry.tier)?.color;
+          return <g key={entry.id}>
+            {entries.length === 1 ? <circle r="171" fill={color} /> : <path
+              d={`M 0 0 L ${point(start, 171).join(' ')} A 171 171 0 ${width > Math.PI ? 1 : 0} 1 ${point(angle, 171).join(' ')} Z`}
+              fill={color} stroke="#fff8e7" strokeWidth="3" />}
+            {width > .17 && <text x={x} y={y} textAnchor="middle" dominantBaseline="central"
+              fontSize="24" fontWeight="750" fill="#40344b" stroke="#fff8e7" strokeWidth="3" paintOrder="stroke">{index + 1}</text>}
+          </g>;
+        })}
+      </svg>
+      <div className="qr-wheel-hub" />
+      <span className="qr-wheel-pointer" />
     </div>
-    <div className="qr-wheel-foot" />
   </div>;
 }
+
+const stageTitle = { wheel: '课堂奖励转盘', gashapon: '课堂扭蛋机', slot: '课堂奖励老虎机' };
+const animationDuration = { wheel: 1650, gashapon: 2160, slot: 1920 };
 
 export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish }: {
   activity: Activity; pool: Pool; rounds: Round[]; pending: Pending | null; busy: boolean;
   onDraw: () => void; onFinish: (cancel: boolean) => void;
 }) {
   const [revealed, setRevealed] = useState(pending?.id);
+  const iconPrefix = useSlotArtPrefix();
   const [projection, setProjection] = useState(false);
   const surface = useRef<HTMLDivElement>(null);
   const entries = distribution(pool, rounds, activity.game);
@@ -57,9 +73,9 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
 
   useEffect(() => {
     if (!pending || !spinning) return;
-    const timer = window.setTimeout(() => setRevealed(pending.id), 1650);
+    const timer = window.setTimeout(() => setRevealed(pending.id), animationDuration[activity.game]);
     return () => window.clearTimeout(timer);
-  }, [pending?.id, spinning]);
+  }, [activity.game, pending?.id, spinning]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -69,9 +85,9 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
 
   const publicState = {
     title: activity.name, game: activity.game, entries: entries.map((entry, index) => ({ ...entry, id: String(index), name: '' })),
-    rotation: spinning ? 0 : rotation, spinning,
+    rotation, spinning,
     symbol: spinning ? undefined : publicResult?.slotSymbol,
-    capsule: !spinning && publicResult ? { prize: { tier: publicResult.prize.tier } } : null,
+    capsule: !spinning && publicResult ? { prize: { tier: publicResult.prize.tier, name: publicResult.prize.name } } : null,
     result: publicResult && !spinning ? { student: publicStudent?.name ?? '', prize: publicResult.prize.name } : null,
   };
   useEffect(() => {
@@ -94,39 +110,58 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
     tab.opener = null;
   }
 
-  return <div className="qr-stage" ref={surface}>
-    <div className="qr-showcase">
-      <p className="qr-stage-title">{projection ? games[activity.game] : student ? '轮到 ' + student.name : '轮次已完成'}</p>
+  return <div className={'qr-stage' + (projection ? ' qr-stage-projecting' : '')} ref={surface}>
+    <section className={'qr-showcase qr-showcase-' + activity.game} aria-label="开奖">
+      <p className="qr-stage-context">{projection ? activity.name : student ? '轮到 ' + student.name : '轮次已完成'}</p>
+      <h3 className="qr-stage-title">{stageTitle[activity.game]}</h3>
       {activity.game === 'wheel' && <Wheel entries={entries} rotation={rotation} spinning={spinning} />}
-      {activity.game === 'gashapon' && <Gashapon result={pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      <p className="qr-result" aria-live="polite">{spinning ? '开奖中…' : pending ? pending.prize.name
-        : projection ? publicResult && [publicStudent?.name, publicResult.prize.name].join('　')
+      {activity.game === 'gashapon' && <Gashapon result={projection ? publicState.capsule : pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
+      {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : projection ? publicState.symbol : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
+      <p className="qr-result" aria-live="polite">{spinning ? '开奖中…' : pending
+        ? activity.game !== 'gashapon' && pending.prize.name
+        : projection ? activity.game !== 'gashapon' && publicResult && [publicStudent?.name, publicResult.prize.name].join('　')
         : student && !entries.length ? '可抽奖品已用完' : ''}</p>
-    </div>
-    <div className="qr-stage-controls">
-      {!projection && !pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
-      {!projection && spinning && <button onClick={() => setRevealed(pending?.id)}>直接揭晓</button>}
-      {!projection && pending && !spinning && <>
-        <button disabled={busy} onClick={() => onFinish(true)}>取消结果</button>
-        <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
-      </>}
-      <button onClick={toggleProjection}>{projection ? '退出投屏' : '打开投屏'}</button>
-    </div>
-    {!projection && <details className="qr-stage-stock" open>
-      <summary>剩余奖品</summary>
-      <ol>{remainingPrizes(pool, rounds).map(prize => {
-        const index = entries.findIndex(entry => entry.id === prize.id);
-        return <li key={prize.id}>{index >= 0 ? (index + 1) + '号 ' : ''}{prize.name} <span>{prize.quantity - (pending?.prize.id === prize.id ? 1 : 0)} 份</span></li>;
-      })}</ol>
-    </details>}
+      <div className="qr-stage-controls">
+        {!projection && !pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
+        {!projection && spinning && <button onClick={() => setRevealed(pending?.id)}>直接揭晓</button>}
+        {!projection && pending && !spinning && <>
+          <button disabled={busy} onClick={() => onFinish(true)}>取消结果</button>
+          <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
+        </>}
+        {projection && <button onClick={toggleProjection}>退出投屏</button>}
+      </div>
+    </section>
+    {!projection && <aside className="qr-stage-aside" aria-label="教师操作">
+      <section className="qr-stage-panel qr-stage-current">
+        <h4>当前学生</h4><strong>{student ? student.name : '轮次已完成'}</strong>
+        <p>第 {rounds.length + (student ? 1 : 0)} 轮</p>
+      </section>
+      <details className="qr-stage-panel">
+        <summary>参与名单（{activity.participants.length} 人）</summary>
+        <ol>{activity.participants.map(item => <li key={item.id}><span>{item.name}</span><span>{item.number}</span></li>)}</ol>
+      </details>
+      <details className="qr-stage-panel qr-stage-stock" open>
+        <summary>剩余奖品</summary>
+        {activity.game === 'slot' && <SlotArt prefix={iconPrefix} />}
+        <ol>{remainingPrizes(pool, rounds).map(prize => {
+          const index = entries.findIndex(entry => entry.id === prize.id);
+          const symbol = activity.game === 'slot' ? Object.keys(pool.slotBindings).find(key => pool.slotBindings[key] === prize.id) : undefined;
+          return <li key={prize.id}>
+            <span className="qr-stage-stock-name">{symbol && <SlotIcon prefix={iconPrefix} symbol={symbol} />}
+              {activity.game === 'wheel' && index >= 0 ? (index + 1) + '号 ' : ''}{prize.name}</span>
+            <span>{prize.quantity - (pending?.prize.id === prize.id ? 1 : 0)} 份</span>
+          </li>;
+        })}</ol>
+      </details>
+      <div className="qr-stage-controls qr-stage-projection-button qr-stage-panel"><button onClick={toggleProjection}>打开投屏</button></div>
+    </aside>}
   </div>;
 }
 
 export function Projection({ id }: { id: string }) {
   const [state, setState] = useState<{
     title: string; game: Activity['game']; entries: Entries; rotation: number; spinning: boolean;
-    result: { student: string; prize: string } | null; symbol?: string; capsule?: { prize: Pick<Pending['prize'], 'tier'> } | null;
+    result: { student: string; prize: string } | null; symbol?: string; capsule?: { prize: Pick<Pending['prize'], 'tier' | 'name'> } | null;
   }>();
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -135,11 +170,11 @@ export function Projection({ id }: { id: string }) {
     room.postMessage('ready');
     return () => room.close();
   }, [id]);
-  return <main className="qr-showcase qr-projection">
+  return <main className={'qr-showcase qr-projection qr-showcase-' + (state?.game ?? 'wheel')}>
     <h1>{state?.title ?? '等待课堂活动'}</h1>
     {state?.game === 'wheel' && <Wheel entries={state.entries} rotation={state.rotation} spinning={state.spinning} />}
     {state?.game === 'gashapon' && <Gashapon result={state.capsule} spinning={state.spinning} />}
     {state?.game === 'slot' && <SlotMachine symbol={state.symbol} spinning={state.spinning} />}
-    <p className="qr-result" aria-live="polite">{state?.spinning ? '开奖中…' : state?.result && [state.result.student, state.result.prize].join('　')}</p>
+    <p className="qr-result" aria-live="polite">{state?.spinning ? '开奖中…' : state?.result && (state.game === 'gashapon' ? state.result.student : [state.result.student, state.result.prize].join('　'))}</p>
   </main>;
 }
