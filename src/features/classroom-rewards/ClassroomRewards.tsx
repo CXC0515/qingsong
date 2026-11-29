@@ -5,6 +5,7 @@ import { GlassButton, GlassSegments } from '../../components/glass/Glass';
 import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
+import { mathPrizePreset } from './mathPrizePreset';
 import { downloadFile } from './download';
 import { PoolEditor } from './PoolEditor';
 import { PrizeCatalogue } from './PrizeCatalogue';
@@ -25,6 +26,7 @@ const settingsViews: Array<{ value: SettingsView; label: string }> = [
 ];
 const activityStatus = (activity: Activity) => activity.source === 'offline' ? '离线'
   : activity.endedAt ? '在线（已结束）' : '在线（抽奖中）';
+const mathPresetOption = <option value={mathPrizePreset.id}>{mathPrizePreset.name}（内置）</option>;
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
@@ -46,7 +48,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
   const [packageId, setPackageId] = useState('');
   const [packageDialog, setPackageDialog] = useState<{ id: string; revision: number; name: string } | null>(null);
-  const [managedPackage, setManagedPackage] = useState<Package | null>(null);
+  const [managedPackageId, setManagedPackageId] = useState('');
   const [managedPool, setManagedPool] = useState<Pool>(defaultPool);
   const [pool, setPool] = useState<Pool>(defaultPool);
   const [game, setGame] = useState<Game>('wheel');
@@ -68,7 +70,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const working = useRef(false);
   const createAttempt = useRef<{ key: string; id: string } | null>(null);
   const drawAttempt = useRef<{ key: string; id: string } | null>(null);
-  const selectedPackage = packages.find(item => item.id === packageId);
+  const packageChoices = [mathPrizePreset, ...packages];
+  const managedPackage = packages.find(item => item.id === managedPackageId);
   const activeClasses = classes.filter(item => item.status === 'active');
   const studentsById = new Map(students.map(student => [student.id, student]));
   const currentRoster = idsFor(students, classId).map(id => studentsById.get(id)!);
@@ -160,8 +163,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }
 
   function selectManagedPackage(id: string) {
-    const existing = packages.find(item => item.id === id);
-    setManagedPackage(existing ?? null);
+    const existing = packageChoices.find(item => item.id === id);
+    setManagedPackageId(id);
     setManagedPool(existing ? structuredClone(existing.pool) : defaultPool());
   }
 
@@ -270,10 +273,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
             <option value="">选择班级</option>{activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
           <label>奖品套餐<select className="qr-input" aria-label="套用奖池套餐" disabled={busy} value={packageId} onChange={event => {
-            const selected = packages.find(item => item.id === event.target.value);
+            const selected = packageChoices.find(item => item.id === event.target.value);
             setPackageId(event.target.value);
             setPool(selected ? structuredClone(selected.pool) : defaultPool());
-          }}><option value="">空白奖池</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          }}><option value="">空白奖池</option>{mathPresetOption}{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>玩法<select className="qr-input" value={game} onChange={event => setGame(event.target.value as Game)}>
             {Object.entries(games).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
           </select></label>
@@ -294,7 +297,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">调整本场奖池</summary>
           <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
-          <GlassButton disabled={busy} onClick={() => openPackage()}>{selectedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
+          <GlassButton disabled={busy} onClick={() => openPackage()}>{packageId ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
         </details>
         <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人）</summary>
           <div className="qr-actions">
@@ -343,17 +346,17 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       {settingsView === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} error={error} onSave={saveCataloguePrize} />}
       {settingsView === 'packages' && <section className="qr-box space-y-3">
         <div className="qr-list-row">
-          <label className="text-sm font-semibold">我的奖品套餐
-            <select className="qr-input" disabled={busy} value={managedPackage?.id ?? ''} onChange={event => selectManagedPackage(event.target.value)}>
-              <option value="">新建套餐</option>{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <label className="text-sm font-semibold">奖品套餐
+            <select className="qr-input" disabled={busy} value={managedPackageId} onChange={event => selectManagedPackage(event.target.value)}>
+              <option value="">新建套餐</option>{mathPresetOption}{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
           <div className="qr-actions">
             {managedPackage && <GlassButton disabled={busy} onClick={() => openPackage(managedPackage)}>更新原套餐</GlassButton>}
-            <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackage ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
+            <GlassButton disabled={busy} onClick={() => openPackage()}>{managedPackageId ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
           </div>
         </div>
-        <PoolEditor key={managedPackage?.id ?? "new"} pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
+        <PoolEditor key={managedPackageId} pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
       </section>}
     </section>}
     {view === 'history' && <>
@@ -434,7 +437,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         void run(async () => {
           const saved = await rewardsApi.savePackage({ ...packageDialog, pool: view === 'settings' ? managedPool : pool });
           setPackages(items => [...items.filter(item => item.id !== saved.id), saved]);
-          if (view === 'settings') setManagedPackage(saved);
+          if (view === 'settings') setManagedPackageId(saved.id);
           else setPackageId(saved.id);
           setPackageDialog(null);
           setNotice('奖池套餐已保存。');
