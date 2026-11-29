@@ -2,11 +2,12 @@ import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
-import { defaultPool, distribution, games, maxStudentDraws, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
+import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
 import { mathPrizePreset } from './mathPrizePreset';
 import { downloadFile } from './download';
+import { DrawCountDialog } from './DrawCountDialog';
 import { PoolEditor } from './PoolEditor';
 import { PrizeCatalogue } from './PrizeCatalogue';
 import { RewardRecords } from './RewardRecords';
@@ -27,8 +28,6 @@ const settingsViews: Array<{ value: SettingsView; label: string }> = [
 const activityStatus = (activity: Activity) => activity.source === 'offline' ? '离线'
   : activity.endedAt ? '在线（已结束）' : '在线（抽奖中）';
 const mathPresetOption = <option value={mathPrizePreset.id}>{mathPrizePreset.name}（内置）</option>;
-const drawCountOptions = Array.from({ length: maxStudentDraws }, (_, index) =>
-  <option key={index + 1} value={index + 1}>{index + 1} 次</option>);
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
@@ -59,6 +58,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [date, setDate] = useState(dateNow);
   const [passes, setPasses] = useState(1);
   const [drawCounts, setDrawCounts] = useState<Record<string, number>>({});
+  const [countEditor, setCountEditor] = useState<{ studentId?: string; title: string; count: number; canReset: boolean } | null>(null);
   const [activityList, setActivityList] = useState<Activity[] | null>(null);
   const [historyError, setHistoryError] = useState('');
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -313,11 +313,9 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </details>
         <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人，{plannedDraws} 次）</summary>
           <div className="qr-actions">
-            <label className="qr-actions text-sm">默认每人可抽
-              <select className="qr-input qr-select" value={passes} onChange={event => setPasses(Number(event.target.value))}>
-                {drawCountOptions}
-              </select>
-            </label>
+            <GlassButton aria-haspopup="dialog" onClick={() => setCountEditor({ title: '默认每人可抽次数', count: passes, canReset: false })}>
+              默认每人 {passes} 次
+            </GlassButton>
             <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选并按学号排列</GlassButton>
             <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
             <GlassButton disabled={participantIds.length < 2} onClick={() => {
@@ -337,20 +335,11 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
                   setParticipants(event.target.checked ? [...participantIds, student.id] : participantIds.filter(id => id !== student.id))} />
                   {index >= 0 ? (index + 1) + '. ' : ''}{student.studentNo} {student.name}</label>
                 {index >= 0 && <div className="qr-actions">
-                  <select className="qr-input qr-select" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数'}
-                    value={Object.hasOwn(drawCounts, student.id) ? drawCounts[student.id] : ''}
-                    onChange={event => {
-                      const value = event.target.value;
-                      setDrawCounts(current => {
-                        const next = { ...current };
-                        if (value) next[student.id] = Number(value);
-                        else delete next[student.id];
-                        return next;
-                      });
-                    }}>
-                    <option value="">{passes} 次（默认）</option>
-                    {drawCountOptions}
-                  </select>
+                  <GlassButton aria-haspopup="dialog" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数：' + (drawCounts[student.id] ?? passes) + ' 次'}
+                    onClick={() => setCountEditor({ studentId: student.id, title: student.studentNo + ' ' + student.name + ' 可抽次数',
+                      count: drawCounts[student.id] ?? passes, canReset: Object.hasOwn(drawCounts, student.id) })}>
+                    {drawCounts[student.id] ?? passes} 次
+                  </GlassButton>
                   <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>上移</GlassButton>
                   <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>下移</GlassButton>
                 </div>}
@@ -410,6 +399,19 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </button>
       </li>)}</ul>
     </>}
+    {countEditor && <DrawCountDialog title={countEditor.title} initialCount={countEditor.count} canReset={countEditor.canReset}
+      onClose={() => setCountEditor(null)} onApply={count => {
+        const { studentId } = countEditor;
+        if (studentId !== undefined) {
+          setDrawCounts(current => {
+            const next = { ...current };
+            if (count === null) delete next[studentId];
+            else next[studentId] = count;
+            return next;
+          });
+        } else if (count !== null) setPasses(count);
+        setCountEditor(null);
+      }} />}
     {startSource && <ResponsiveDialog title={startSource === 'online' ? '确认在线开抽？' : '确认下载离线 HTML？'}
       busy={busy} onClose={() => { setStartSource(null); setError(''); }} footer={<>
         <GlassButton disabled={busy} onClick={() => { setStartSource(null); setError(''); }}>取消</GlassButton>
