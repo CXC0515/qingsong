@@ -2,7 +2,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
-import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
+import { defaultPool, distribution, games, maxStudentDraws, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
 import { mathPrizePreset } from './mathPrizePreset';
@@ -27,6 +27,8 @@ const settingsViews: Array<{ value: SettingsView; label: string }> = [
 const activityStatus = (activity: Activity) => activity.source === 'offline' ? '离线'
   : activity.endedAt ? '在线（已结束）' : '在线（抽奖中）';
 const mathPresetOption = <option value={mathPrizePreset.id}>{mathPrizePreset.name}（内置）</option>;
+const drawCountOptions = Array.from({ length: maxStudentDraws }, (_, index) =>
+  <option key={index + 1} value={index + 1}>{index + 1} 次</option>);
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
@@ -56,6 +58,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(dateNow);
   const [passes, setPasses] = useState(1);
+  const [drawCounts, setDrawCounts] = useState<Record<string, number>>({});
   const [activityList, setActivityList] = useState<Activity[] | null>(null);
   const [historyError, setHistoryError] = useState('');
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -81,7 +84,12 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     return student ? [student] : [];
   });
   const available = distribution(pool, [], game).reduce((sum, item) => sum + item.quantity, 0);
-  const plannedDraws = selectedRoster.length * passes;
+  const scheduled = selectedRoster.map(student => ({
+    id: student.id,
+    count: Object.hasOwn(drawCounts, student.id) ? drawCounts[student.id] : passes,
+  }));
+  const plannedDraws = scheduled.reduce((total, student) => total + student.count, 0);
+  const canReachWinLimitEarly = scheduled.some(student => student.count > pool.maxWins);
 
   async function run(action: () => Promise<void>) {
     if (working.current) return;
@@ -123,6 +131,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
 
   function selectClass(id: string) {
     setClass(id);
+    setDrawCounts({});
     setParticipants(idsFor(students, id));
   }
 
@@ -134,7 +143,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
 
   async function start(source: Activity['source']) {
     await run(async () => {
-      const config: Omit<StartActivity, 'id'> = { source, classId, participantIds: selectedRoster.map(student => student.id), pool, game, date, name, reason, passes };
+      const config: Omit<StartActivity, 'id'> = {
+        source, classId, participantIds: scheduled.map(student => student.id), pool, game, date, name, reason, passes,
+        drawCounts: Object.fromEntries(scheduled.map(student => [student.id, student.count])),
+      };
       const key = JSON.stringify(config);
       if (createAttempt.current?.key !== key) createAttempt.current = { key, id: crypto.randomUUID() };
       const activity = await rewardsApi.create({ ...config, id: createAttempt.current.id });
@@ -245,12 +257,12 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </li>)}</ol>
       </details>
       <details className="qr-box"><summary className="min-h-11 cursor-pointer">开场配置</summary>
-        <p className="text-sm">每人 {activity.passes} 轮　最多中奖 {activity.pool.maxWins} 次　谢谢参与 {activity.pool.thanks} 份</p>
+        <p className="text-sm">每人最多中奖 {activity.pool.maxWins} 次　谢谢参与 {activity.pool.thanks} 份</p>
         <p className="text-sm">等级权重　{tiers.map(tier => tier.label + ' ' + activity.pool.weights[tier.id]).join('　')}</p>
         {activity.game === 'slot' && <p className="break-words text-sm">图案配对　{Object.entries(activity.pool.slotBindings).map(([symbol, prizeId]) =>
           slotSymbols[symbol] + ' → ' + activity.pool.prizes.find(prize => prize.id === prizeId)?.name).join('　') || '无'}</p>}
         <ul className="text-sm">{activity.pool.prizes.map(prize => <li className="break-words" key={prize.id}>{prize.name}　{prize.quantity} 份</li>)}</ul>
-        <p className="text-sm">参与名单</p><ol className="text-sm">{activity.participants.map(student => <li key={student.id}>{student.number} {student.name}</li>)}</ol>
+        <p className="text-sm">参与名单</p><ol className="text-sm">{activity.participants.map(student => <li key={student.id}>{student.number} {student.name}　可抽 {student.drawCount ?? activity.passes} 次</li>)}</ol>
       </details>
     </div>;
   }
@@ -299,8 +311,13 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
           <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
           <GlassButton disabled={busy} onClick={() => openPackage()}>{packageId ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
         </details>
-        <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人）</summary>
+        <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人，{plannedDraws} 次）</summary>
           <div className="qr-actions">
+            <label className="qr-actions text-sm">默认每人可抽
+              <select className="qr-input qr-select" value={passes} onChange={event => setPasses(Number(event.target.value))}>
+                {drawCountOptions}
+              </select>
+            </label>
             <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选并按学号排列</GlassButton>
             <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
             <GlassButton disabled={participantIds.length < 2} onClick={() => {
@@ -320,6 +337,20 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
                   setParticipants(event.target.checked ? [...participantIds, student.id] : participantIds.filter(id => id !== student.id))} />
                   {index >= 0 ? (index + 1) + '. ' : ''}{student.studentNo} {student.name}</label>
                 {index >= 0 && <div className="qr-actions">
+                  <select className="qr-input qr-select" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数'}
+                    value={Object.hasOwn(drawCounts, student.id) ? drawCounts[student.id] : ''}
+                    onChange={event => {
+                      const value = event.target.value;
+                      setDrawCounts(current => {
+                        const next = { ...current };
+                        if (value) next[student.id] = Number(value);
+                        else delete next[student.id];
+                        return next;
+                      });
+                    }}>
+                    <option value="">{passes} 次（默认）</option>
+                    {drawCountOptions}
+                  </select>
                   <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>上移</GlassButton>
                   <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>下移</GlassButton>
                 </div>}
@@ -332,7 +363,6 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
             <label>活动名称<input className="qr-input" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
             <label>日期<input className="qr-input" type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
             <label>发奖原因（选填）<input className="qr-input" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
-            <label>每人轮次<input className="qr-input" type="number" min={1} max={20} value={passes} onChange={event => setPasses(Number(event.target.value))} /></label>
           </div>
         </details>
       </div>
@@ -389,6 +419,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       </>}>
       <p className="break-words text-sm font-semibold">{name}</p>
       <p className="text-sm">{activeClasses.find(item => item.id === classId)?.name}　{selectedRoster.length} 人</p>
+      <p className="text-sm">本场最多抽 {plannedDraws} 次，每人最多中奖 {pool.maxWins} 次。</p>
+      {canReachWinLimitEarly && <p className="text-sm">有学生的可抽次数高于中奖上限。该学生一旦抽中达到上限，就跳过剩余次数。</p>}
       <p className="text-sm">{startSource === 'online' ? '确认后将创建活动并打开抽奖舞台。' : '抽奖结束后，请导出 JSON 并在活动记录中导入。'}</p>
       {error && <p role="alert" className="qr-message">{error}</p>}
     </ResponsiveDialog>}

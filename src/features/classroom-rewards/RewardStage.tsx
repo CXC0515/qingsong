@@ -154,7 +154,7 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
       </section>
       <details className="qr-stage-panel">
         <summary>参与名单（{activity.participants.length} 人）</summary>
-        <ol>{activity.participants.map(item => <li key={item.id}><span>{item.name}</span><span>{item.number}</span></li>)}</ol>
+        <ol>{activity.participants.map(item => <li key={item.id}><span>{item.name}</span><span>{item.number}　{item.drawCount ?? activity.passes} 次</span></li>)}</ol>
       </details>
       <details className="qr-stage-panel qr-stage-stock" open>
         <summary>剩余奖品</summary>

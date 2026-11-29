@@ -39,7 +39,8 @@ export interface Package {
   pool: Pool;
   revision: number;
 }
-export interface Participant { id: string; name: string; number: string }
+export interface Participant { id: string; name: string; number: string; drawCount?: number }
+export const maxStudentDraws = 20;
 export interface Round {
   id: string;
   sequence: number;
@@ -143,10 +144,12 @@ export function nextParticipant(activity: Activity, rounds: Round[]) {
     turns.set(round.studentId, (turns.get(round.studentId) ?? 0) + 1);
     if (round.outcome === 'won') wins.set(round.studentId, (wins.get(round.studentId) ?? 0) + 1);
   }
-  const eligible = activity.participants.filter(student => (turns.get(student.id) ?? 0) < activity.passes
+  const eligible = activity.participants.filter(student => (turns.get(student.id) ?? 0) < (student.drawCount ?? activity.passes)
     && (wins.get(student.id) ?? 0) < activity.pool.maxWins);
   const last = settled.at(-1);
   if (!last) return eligible[0];
+  const continuing = eligible.find(student => student.id === last.studentId && student.drawCount !== undefined);
+  if (continuing) return continuing;
   const after = new Set(activity.participants.slice(activity.participants.findIndex(student => student.id === last.studentId) + 1).map(student => student.id));
   return eligible.find(student => after.has(student.id)) ?? eligible[0];
 }

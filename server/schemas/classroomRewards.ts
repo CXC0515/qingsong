@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { games, slotSymbols, tiers } from '../../src/domain/classroomRewards';
+import { games, maxStudentDraws, slotSymbols, tiers } from '../../src/domain/classroomRewards';
 
 export const idSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const nameSchema = z.string().trim().min(1).max(120);
@@ -34,8 +34,9 @@ export const activitySchema = z.object({
   id: idSchema, source: z.enum(['online', 'offline']), classId: idSchema, name: nameSchema,
   date: dateSchema, reason: noteSchema, game: gameSchema, pool: poolSchema,
   participantIds: z.array(idSchema).min(1).max(300).refine(ids => new Set(ids).size === ids.length),
-  passes: z.number().int().min(1).max(20),
-});
+  passes: z.number().int().min(1).max(maxStudentDraws),
+  drawCounts: z.record(idSchema, z.number().int().min(1).max(maxStudentDraws)).optional(),
+}).refine(({ participantIds, drawCounts }) => !drawCounts || Object.keys(drawCounts).every(id => participantIds.includes(id)));
 export const roundSchema = z.object({
   id: idSchema, sequence: z.number().int().positive(), studentId: idSchema, prize: prizeSchema,
   drawnAt: z.iso.datetime(), slotSymbol: slotSymbolSchema.optional(), resolvedAt: z.iso.datetime(),

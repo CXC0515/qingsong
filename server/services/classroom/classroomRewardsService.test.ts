@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
-import { defaultPool, distribution, lockRound, remainingPrizes, settleRound, type ExportFile, type Pool } from '../../../src/domain/classroomRewards';
+import { defaultPool, distribution, lockRound, nextParticipant, remainingPrizes, settleRound, type ExportFile, type Pool } from '../../../src/domain/classroomRewards';
 
 const root = mkdtempSync(path.join(tmpdir(), 'qingsong-reward-tests-'));
 process.env.APP_DATA_ROOT = root;
@@ -99,6 +99,35 @@ test('online retries resolve one reward and stale actions cannot overwrite the s
     assert.throws(() => changeReward(pending.id, 'wrong-version', 'undo', '误触', null), /状态已变化/);
     assert.equal(changeReward(pending.id, 'undo-redemption', 'undo', '误触', 'use-voucher').state, 'pending');
     assert.equal(changeReward(pending.id, 'use-voucher', 'redeem', '本周作业', null).state, 'pending');
+  });
+});
+
+test('individual draw counts are consecutive and respect the win limit while legacy activities rotate', () => {
+  runWithWorkspace(workspace, () => {
+    const input = { ...config, id: 'individual', passes: 1,
+      drawCounts: { [first]: 2 }, pool: { ...pool, maxWins: 2 } };
+    const activity = createActivity(input);
+    assert.deepEqual(activity.participants.map(student => student.drawCount), [2, 1]);
+    assert.equal(createActivity({ ...input, drawCounts: { [second]: 1, [first]: 2 } }).id, activity.id);
+    assert.throws(() => createActivity({ ...input, drawCounts: { [first]: 3 } }), /另一份配置/);
+    const firstDraw = drawOnline(activity.id, 'individual-1', 0).activity.pending!;
+    const cancelled = finishOnline(activity.id, firstDraw.id, true);
+    assert.equal(nextParticipant(activity, cancelled.rounds)?.id, first);
+
+    const studentIds = [];
+    for (const sequence of [2, 3, 4]) {
+      const pending = drawOnline(activity.id, 'individual-' + sequence, sequence - 1).activity.pending!;
+      studentIds.push(pending.studentId);
+      finishOnline(activity.id, pending.id, false);
+    }
+    assert.deepEqual(studentIds, [first, first, second]);
+    const completed = getActivityDetail(activity.id);
+    assert.equal(completed.rewards.length, 3);
+    assert.equal(nextParticipant(activity, completed.rounds), undefined);
+    assert.equal(nextParticipant({ ...activity, pool: { ...pool, maxWins: 1 } }, completed.rounds.slice(0, 2))?.id, second);
+
+    const legacy = createActivity({ ...config, id: 'legacy-turns', passes: 2, pool: input.pool });
+    assert.equal(nextParticipant(legacy, completed.rounds.slice(0, 2))?.id, second);
   });
 });
 
