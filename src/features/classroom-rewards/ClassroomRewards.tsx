@@ -1,7 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
-import ClassroomToolTabs from '../../components/ClassroomToolTabs';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
 import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
@@ -226,9 +225,11 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       <GlassButton variant="ghost" className="shrink-0" aria-label="返回课堂工具箱" title="返回课堂工具箱" onClick={onBackToToolbox}>
         <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
       </GlassButton>
-      <ClassroomToolTabs label="课堂抽奖" value={view} options={views} onChange={next => {
-        setView(next); setError(''); setNotice('');
-      }} />
+      <div className="qr-workspace-tabs min-w-0">
+        <GlassSegments label="课堂抽奖" value={view} options={views} onChange={next => {
+          setView(next); setError(''); setNotice('');
+        }} />
+      </div>
     </header>
     {error && !importOpen && <div role="alert" className="qr-message">{error}</div>}
     {notice && <div role="status" className="qr-message">{notice}</div>}

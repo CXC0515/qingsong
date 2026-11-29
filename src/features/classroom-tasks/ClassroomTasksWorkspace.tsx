@@ -1,7 +1,6 @@
 import { createPortal } from 'react-dom';
 import { RecordingDate } from '../../components/RecordingFields';
 import ClassPicker from '../../components/ClassPicker';
-import ClassroomToolTabs from '../../components/ClassroomToolTabs';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
 import RenameProjectDialog from './RenameProjectDialog';
 import ClassroomHistoryItem from './ClassroomHistoryItem';
@@ -19,11 +18,6 @@ import { CreateTaskDialog, action, control, primary, today } from './ClassroomTa
 import { useClassroomTasks } from './useClassroomTasks';
 import ClassroomTaskDetail from './ClassroomTaskDetail';
 const projectCache = new Map<string, RecordProject[]>();
-const taskTabs = [
-  { value: 'record', label: '记录' },
-  { value: 'followup', label: '待跟进' },
-  { value: 'history', label: '历史' },
-] as const;
 const readProjects=(identity:string)=>{
   if(projectCache.has(identity))return projectCache.get(identity)!;
   try{const stored=JSON.parse(sessionStorage.getItem('qingsong:project-list:'+identity)??'null');if(Array.isArray(stored)&&stored.length&&stored.every(p=>typeof p.key==='string'&&typeof p.label==='string'&&['study','behavior'].includes(p.category)&&['completion','pass','event'].includes(p.mode)))return stored as RecordProject[];}catch{/* Optional display cache; server still validates every write. */}
@@ -90,11 +84,7 @@ export default function ClassroomTasksWorkspace({ students, classes, initialClas
         {tab!=='record'&&<h2 className="text-lg font-bold">课堂任务</h2>}
         <ClassPicker classes={tab==='record'?classes.filter(c=>c.status==='active'):classes} value={classId} allowAll={tab!=='record'} onChange={id=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setClassId(id);if(tab==='record'){if(id!==classId)onClearLesson?.();onSelectClass?.(id);}setOffset(0);}}}/>
         {tab==='record'&&<><RecordingDate value={recordDate} onChange={e=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){onClearLesson?.();setRecordDate(e.target.value);}}}/><div ref={setRoundControls} className="qs-round-slot flex shrink-0 items-center"/></>}
-        <ClassroomToolTabs label="课堂记录页面" value={tab} options={taskTabs} onChange={next => {
-          if (!window.dispatchEvent(new Event('classroom-task-before-leave', { cancelable: true }))) return;
-          setTab(next);
-          setOffset(0);
-        }} />
+        <nav className="qs-record-tabs" aria-label="课堂记录页面">{([['record','记录'],['followup','待跟进'],['history','历史']] as const).map(([value,label])=><button key={value} aria-pressed={tab===value} className="qs-record-tab" onClick={()=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setTab(value);setOffset(0);}}}>{label}</button>)}</nav>
       </>}
     </header>
     {!initialTaskId&&tab==='record'&&<>{projectError?<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{projectError}<GlassButton variant="secondary" className={action+' ml-2'} onClick={()=>void loadProjects()}>重新读取项目</GlassButton></div>:<ClassroomProjectPanel actions={project&&<GlassButton className="qs-project-rename" onClick={()=>setRename(true)}>项目改名</GlassButton>} category={project?.category??'study'} projects={projects} selected={project?.key??''} identityKey={identityKey} onSelect={selectProject} onCreated={p=>{setProjects(current=>{const next=current.some(v=>v.key===p.key)?current:[...current,p];rememberProjects(identityKey,next);return next;});selectProject(p);}}/>}</>}
