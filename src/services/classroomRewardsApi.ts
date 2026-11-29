@@ -36,7 +36,8 @@ export const rewardsApi = {
   html: async (id: string) => (await request(activityPath(id) + '/html')).blob(),
   draw: (activityId: string, id: string, after: number) => json<ActivityDetail>(activityPath(activityId) + '/draw', { id, after }),
   finish: (activityId: string, id: string, cancel: boolean) => json<ActivityDetail>(activityPath(activityId) + '/finish', { id, cancel }),
-  import: (data: unknown, save: boolean) => json<{ activityId: string; added: number; rows: ImportRow[] }>(save ? '/import' : '/import/preview', data),
+  end: (activityId: string) => json<ActivityDetail>(activityPath(activityId) + '/end', {}),
+  import: (data: unknown, save: boolean) => json<{ activityId: string; added: number; rows: ImportRow[]; hasSavedRounds: boolean }>(save ? '/import' : '/import/preview', data),
   student: (id: string) => json<Reward[]>('/students/' + encodeURIComponent(id)),
   transition: (reward: Reward, id: string, action: Reward['events'][number]['action'], note: string) =>
     json<Reward>('/rewards/' + encodeURIComponent(reward.id), { id, action, note, expectedEvent: reward.events.at(-1)?.id ?? null }),

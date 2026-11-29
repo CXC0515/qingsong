@@ -39,8 +39,10 @@ export const rewardStore = {
       .run(getWorkspaceContext().userId, prize.id, encode(prize));
   },
   activities(classId: string, from: string, to: string) {
-    const rows = db.prepare(`SELECT snapshot_json, pending_json FROM classroom_reward_activities
-      WHERE (?='' OR class_id=?) AND activity_date BETWEEN ? AND ? ORDER BY activity_date DESC,rowid DESC`)
+    const rows = db.prepare(`SELECT a.snapshot_json, a.pending_json FROM classroom_reward_activities a
+      WHERE (?='' OR a.class_id=?) AND a.activity_date BETWEEN ? AND ?
+      AND (a.kit_id IS NULL OR EXISTS (SELECT 1 FROM classroom_reward_rounds r WHERE r.activity_id=a.id))
+      ORDER BY a.activity_date DESC,a.rowid DESC`)
       .all(classId, classId, from, to) as ActivityRow[];
     return rows.map(toActivity);
   },
@@ -53,6 +55,10 @@ export const rewardStore = {
     db.prepare(`INSERT INTO classroom_reward_activities (id,owner_id,class_id,activity_date,kit_id,snapshot_json)
       VALUES (?, ?, ?, ?, ?, ?)`)
       .run(activity.id, getWorkspaceContext().userId, activity.classId, activity.date, activity.kitId, encode(activity));
+  },
+  endActivity(activityId: string, endedAt: string) {
+    db.prepare(`UPDATE classroom_reward_activities SET snapshot_json=json_set(snapshot_json, '$.endedAt', ?) WHERE id=?`)
+      .run(endedAt, activityId);
   },
   setPending(activityId: string, value: Activity['pending']) {
     db.prepare('UPDATE classroom_reward_activities SET pending_json=? WHERE id=?').run(value ? encode(value) : null, activityId);

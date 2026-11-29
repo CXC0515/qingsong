@@ -54,9 +54,9 @@ function Wheel({ entries, rotation, spinning }: { entries: Entries; rotation: nu
 const stageTitle = { wheel: '课堂奖励转盘', gashapon: '课堂扭蛋机', slot: '课堂奖励老虎机' };
 const animationDuration = { wheel: 1650, gashapon: 2160, slot: 1920 };
 
-export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish }: {
+export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish, onEnd }: {
   activity: Activity; pool: Pool; rounds: Round[]; pending: Pending | null; busy: boolean;
-  onDraw: () => void; onFinish: (cancel: boolean) => void;
+  onDraw: () => void; onFinish: (cancel: boolean) => void; onEnd?: () => void;
 }) {
   const [revealed, setRevealed] = useState(pending?.id);
   const iconPrefix = useSlotArtPrefix();
@@ -67,7 +67,8 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
   const publicResult = pending ?? rounds.filter(round => round.outcome !== 'cancelled').at(-1);
   const publicStudent = activity.participants.find(item => item.id === publicResult?.studentId);
   const spinning = Boolean(pending && revealed !== pending.id && !matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const canDraw = !busy && !pending && !!student && entries.length > 0;
+  const hasDraws = !!student && entries.length > 0;
+  const canDraw = !busy && !pending && hasDraws;
   const rotation = pending ? 1440 - angleFor(entries, pending.prize.id) : 0;
   const channel = useRef<BroadcastChannel | null>(null);
 
@@ -133,7 +134,9 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
           : student && !entries.length ? '可抽奖品已用完' : ''}
       </p>
       <div className="qr-stage-controls">
-        {!pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
+        {!pending && (hasDraws || !onEnd
+          ? <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>
+          : <button className="qr-main-button" disabled={busy} onClick={onEnd}>结束抽奖</button>)}
         {spinning && <button className="qr-reveal-button" onClick={() => setRevealed(pending?.id)}>
           <span>直接揭晓</span>
           <span aria-hidden="true">开奖中…</span>
@@ -168,6 +171,7 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
       </details>
       <div className="qr-stage-panel qr-stage-projection-button">
         <button onClick={openProjection}>打开投屏</button>
+        {onEnd && hasDraws && !pending && <button disabled={busy} onClick={onEnd}>结束抽奖</button>}
         {projectionMessage && <p role="status">{projectionMessage}</p>}
       </div>
     </aside>

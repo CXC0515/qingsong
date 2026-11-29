@@ -65,6 +65,7 @@ export interface Activity {
   participants: Participant[];
   pool: Pool;
   pending: Pending | null;
+  endedAt?: string;
 }
 export interface Reward {
   id: string;

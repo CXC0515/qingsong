@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { renderClassroomRewardsHtml } from '../services/classroom/classroomRewardsHtml';
 import { rewardStore } from '../repositories/classroomRewardsRepository';
 import { activitySchema, catalogueSchema, dateSchema, idSchema, importSchema, nameSchema, noteSchema, poolSchema } from '../schemas/classroomRewards';
-import { changeReward, createActivity, drawOnline, finishOnline, getActivityDetail, importRounds, savePackage, RewardError } from '../services/classroom/classroomRewardsService';
+import { changeReward, createActivity, drawOnline, endOnline, finishOnline, getActivityDetail, importRounds, savePackage, RewardError } from '../services/classroom/classroomRewardsService';
 
 const router = Router();
 const base = '/classroom-rewards';
@@ -53,6 +53,7 @@ router.post(base + '/activities/:id/finish', read(req => {
   const { id, cancel } = z.object({ id: idSchema, cancel: z.boolean() }).parse(req.body);
   return finishOnline(idSchema.parse(req.params.id), id, cancel);
 }));
+router.post(base + '/activities/:id/end', read(req => endOnline(idSchema.parse(req.params.id))));
 router.post(base + '/import/preview', read(req => importRounds(importSchema.parse(req.body), false)));
 router.post(base + '/import', read(req => importRounds(importSchema.parse(req.body), true)));
 router.get(base + '/students/:id', read(req => rewardStore.rewards('student', idSchema.parse(req.params.id))));

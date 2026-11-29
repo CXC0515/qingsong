@@ -41,7 +41,7 @@ export function createActivity(input: z.infer<typeof activitySchema>) {
       reason: input.reason, game: input.game, passes: input.passes, pool: input.pool,
     };
     if (existing) {
-      const { className, participants, kitId, pending, ...saved } = existing;
+      const { className, participants, kitId, pending, endedAt, ...saved } = existing;
       if (JSON.stringify(saved) !== JSON.stringify(config)
           || JSON.stringify(participants.map(student => student.id)) !== JSON.stringify(input.participantIds)) {
         throw new RewardError(409, '活动编号对应另一份配置，本次未保存。请查看已有活动。');
@@ -77,6 +77,7 @@ export function drawOnline(activityId: string, id: string, after: number) {
     const used = store.round(id);
     if (used?.activityId === activityId) return getActivityDetail(activityId);
     if (used) throw new RewardError(409, '轮次编号已用于另一场活动，本次没有生成结果。');
+    if (activity.endedAt) throw new RewardError(409, '本场抽奖已结束，没有生成新结果。请重新读取活动。');
     const rounds = store.rounds(activityId);
     if ((rounds.at(-1)?.sequence ?? 0) !== after) return getActivityDetail(activityId);
     const pending = lockRound(activity, activity.pool, rounds, id, new Date().toISOString(), randomInt(2 ** 32) / 2 ** 32);
@@ -105,6 +106,16 @@ export function finishOnline(activityId: string, id: string, cancel: boolean) {
   });
 }
 
+export function endOnline(activityId: string) {
+  return store.transaction(() => {
+    const activity = requireActivity(activityId);
+    if (activity.source !== 'online') throw new RewardError(409, '离线活动请在 HTML 中完成抽奖，再导入结果。');
+    if (activity.pending) throw new RewardError(409, '本场尚未结束。请重新读取后确认或取消本轮结果。');
+    if (!activity.endedAt) store.endActivity(activityId, new Date().toISOString());
+    return getActivityDetail(activityId);
+  });
+}
+
 export function importRounds(file: z.infer<typeof importSchema>, save: boolean) {
   const run = () => {
     const activity = requireActivity(file.activityId);
@@ -115,6 +126,7 @@ export function importRounds(file: z.infer<typeof importSchema>, save: boolean) 
     // The registered roster establishes membership at download time, including later transfers.
     const members = new Map(activity.participants.map(student => [student.id, student]));
     const recorded = new Map(store.rounds(activity.id).map(round => [round.sequence, round.id]));
+    const hasSavedRounds = recorded.size > 0;
     const encountered = new Map<string, Round>();
     let added = 0;
     const rows = file.rounds.map((raw, index): ImportRow => {
@@ -152,7 +164,7 @@ export function importRounds(file: z.infer<typeof importSchema>, save: boolean) 
       }
       return { ...base, status: 'ready' };
     });
-    return { activityId: activity.id, rows, added };
+    return { activityId: activity.id, rows, added, hasSavedRounds: hasSavedRounds || added > 0 };
   };
   return save ? store.transaction(run) : run();
 }

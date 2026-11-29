@@ -23,6 +23,8 @@ const settingsViews: Array<{ value: SettingsView; label: string }> = [
   { value: 'catalogue', label: '奖品池' },
   { value: 'packages', label: '奖品套餐' },
 ];
+const activityStatus = (activity: Activity) => activity.source === 'offline' ? '离线'
+  : activity.endedAt ? '在线（已结束）' : '在线（抽奖中）';
 const dateNow = () => new Date().toLocaleDateString('sv-SE');
 const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
@@ -37,6 +39,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [view, setView] = useState<View>(initialActivityId ? 'history' : 'setup');
   const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
   const [stageOpen, setStageOpen] = useState(false);
+  const [startSource, setStartSource] = useState<Activity['source'] | null>(null);
+  const [endOpen, setEndOpen] = useState(false);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
@@ -52,6 +56,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [passes, setPasses] = useState(1);
   const [activityList, setActivityList] = useState<Activity[] | null>(null);
   const [historyError, setHistoryError] = useState('');
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [filter, setFilter] = useState({ classId: '', from: '', to: '' });
   const [importOpen, setImportOpen] = useState(false);
   const [file, setFile] = useState<unknown>(null);
@@ -111,7 +116,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       if (current) setHistoryError((error as Error).message);
     });
     return () => { current = false; };
-  }, [view, filter]);
+  }, [view, filter, historyRevision]);
 
   function selectClass(id: string) {
     setClass(id);
@@ -139,7 +144,13 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         setStageOpen(true);
       }
       createAttempt.current = null;
+      setStartSource(null);
     });
+  }
+
+  function requestStart(source: Activity['source']) {
+    setError('');
+    setStartSource(source);
   }
 
   function openPackage(existing?: Package) {
@@ -169,24 +180,38 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
 
   if (detail) {
     const { activity, rounds, rewards } = detail;
+    const hasDraws = Boolean(nextParticipant(activity, rounds)) && distribution(activity.pool, rounds, activity.game).length > 0;
+    const endActivity = () => run(async () => {
+      setDetail(await rewardsApi.end(activity.id));
+      setStageOpen(false);
+      setEndOpen(false);
+      setHistoryRevision(revision => revision + 1);
+      setNotice('本场抽奖已结束。');
+    });
     const byStudent = new Map(activity.participants.map(student => [student.id, student]));
     return <div className="qr-workspace space-y-4" aria-busy={busy}>
       <div className="qr-actions">
         <GlassButton onClick={() => { setDetail(null); setStageOpen(false); setError(''); setNotice(''); }}>{view === 'history' ? '返回活动记录' : '返回新建抽奖'}</GlassButton>
         {stageOpen && <GlassButton disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>重新读取</GlassButton>}
-        {activity.source === 'online' && !stageOpen &&
-          (activity.pending || (nextParticipant(activity, rounds) && distribution(activity.pool, rounds, activity.game).length > 0)) &&
-          <GlassButton disabled={busy} onClick={() => setStageOpen(true)}>继续抽奖</GlassButton>}
+        {activity.source === 'online' && !activity.endedAt && !stageOpen && (
+          activity.pending || hasDraws
+            ? <GlassButton disabled={busy} onClick={() => setStageOpen(true)}>继续抽奖</GlassButton>
+            : <GlassButton disabled={busy} onClick={() => void endActivity()}>结束抽奖</GlassButton>
+        )}
         {activity.source === 'offline' && <GlassButton disabled={busy} onClick={() => void run(async () =>
           downloadFile(activity.name + '-' + activity.date + '.html', await rewardsApi.html(activity.id)))}>下载原 HTML</GlassButton>}
       </div>
       <div><h2 className="break-words text-xl font-bold">{activity.name}</h2>
-        <p className="text-sm">{activity.className}　{activity.date}　{games[activity.game]}　{activity.source === 'online' ? '在线' : '离线'}</p>
+        <p className="text-sm">{activity.className}　{activity.date}　{games[activity.game]}　{activityStatus(activity)}</p>
         {activity.reason && <p className="break-words text-sm">{activity.reason}</p>}
       </div>
       {error && <p role="alert" className="qr-message">{error}</p>}
       {notice && <p role="status" className="qr-message">{notice}</p>}
-      {activity.source === 'online' && stageOpen && <RewardStage key={activity.id} activity={activity} pool={activity.pool} rounds={rounds} pending={activity.pending} busy={busy}
+      {activity.source === 'online' && !activity.endedAt && stageOpen && <RewardStage key={activity.id} activity={activity} pool={activity.pool} rounds={rounds} pending={activity.pending} busy={busy}
+        onEnd={() => {
+          if (hasDraws) { setError(''); setEndOpen(true); }
+          else void endActivity();
+        }}
         onDraw={() => void run(async () => {
           const after = rounds.at(-1)?.sequence ?? 0;
           const key = activity.id + ':' + after;
@@ -199,6 +224,13 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
           setDetail(await rewardsApi.finish(activity.id, activity.pending.id, cancel));
           setNotice(cancel ? '本轮已取消，库存已退回。' : '本轮已保存。');
         })} />}
+      {endOpen && <ResponsiveDialog title="提前结束抽奖？" busy={busy} onClose={() => setEndOpen(false)} footer={<>
+        <GlassButton disabled={busy} onClick={() => setEndOpen(false)}>返回抽奖</GlassButton>
+        <GlassButton variant="primary" disabled={busy} onClick={() => void endActivity()}>确认结束</GlassButton>
+      </>}>
+        <p className="text-sm">本场还有可抽轮次。结束后，本场抽奖记录和已发奖品仍可查询。</p>
+        {error && <p role="alert" className="qr-message">{error}</p>}
+      </ResponsiveDialog>}
       <section className="qr-box space-y-2"><h3 className="font-semibold">获奖记录</h3>
         <RewardRecords records={rewards} onUpdate={reward => setDetail(current => current && {
           ...current, rewards: current.rewards.map(item => item.id === reward.id ? reward : item),
@@ -253,8 +285,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
             )}
           </p>
           <div className="qr-actions">
-            <GlassButton variant="primary" disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => void start('online')}>在线开抽</GlassButton>
-            <GlassButton disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => void start('offline')}>下载离线 HTML</GlassButton>
+            <GlassButton variant="primary" disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => requestStart('online')}>在线开抽</GlassButton>
+            <GlassButton disabled={busy || !classId || !selectedRoster.length || !available} onClick={() => requestStart('offline')}>下载离线 HTML</GlassButton>
           </div>
         </div>
       </section>
@@ -340,11 +372,23 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         : !activityList.length && <p className="text-sm">暂无符合筛选条件的活动。</p>}
       <ul className="qr-activity-list">{activityList?.map(activity => <li key={activity.id}>
         <button type="button" className="qr-activity-row" disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>
-          <span><strong>{activity.name}</strong><small>{activity.className}　{activity.date}　{games[activity.game]}　{activity.source === 'offline' ? '离线' : '在线'}</small></span>
+          <span><strong>{activity.name}</strong><small>{activity.className}　{activity.date}　{games[activity.game]}　{activityStatus(activity)}</small></span>
           <span aria-hidden="true">›</span>
         </button>
       </li>)}</ul>
     </>}
+    {startSource && <ResponsiveDialog title={startSource === 'online' ? '确认在线开抽？' : '确认下载离线 HTML？'}
+      busy={busy} onClose={() => { setStartSource(null); setError(''); }} footer={<>
+        <GlassButton disabled={busy} onClick={() => { setStartSource(null); setError(''); }}>取消</GlassButton>
+        <GlassButton variant="primary" disabled={busy} onClick={() => void start(startSource)}>
+          {startSource === 'online' ? '确认开抽' : '确认下载'}
+        </GlassButton>
+      </>}>
+      <p className="break-words text-sm font-semibold">{name}</p>
+      <p className="text-sm">{activeClasses.find(item => item.id === classId)?.name}　{selectedRoster.length} 人</p>
+      <p className="text-sm">{startSource === 'online' ? '确认后将创建活动并打开抽奖舞台。' : '抽奖结束后，请导出 JSON 并在活动记录中导入。'}</p>
+      {error && <p role="alert" className="qr-message">{error}</p>}
+    </ResponsiveDialog>}
     {view === 'history' && importOpen && <ResponsiveDialog title="导入离线结果" wide busy={busy} onClose={() => setImportOpen(false)}>
       <p className="text-sm">选择离线抽奖页面导出的 JSON，核对后导入。</p>
       {error && <p role="alert" className="qr-message">{error}</p>}
@@ -364,7 +408,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         }} />
       </label>
       {preview && <>
-        {(imported || preview.rows.every(row => row.status === 'duplicate')) && <p role="status" className="text-sm">本次新增 {preview.added} 笔。{preview.rows.some(row => row.status === 'invalid') ? '失败项未保存，请核对逐笔提示。' : ''}</p>}
+        {(imported || (preview.rows.length > 0 && preview.rows.every(row => row.status === 'duplicate'))) && <p role="status" className="text-sm">本次新增 {preview.added} 笔。{preview.rows.some(row => row.status === 'invalid') ? '失败项未保存，请核对逐笔提示。' : ''}</p>}
         <ul className="space-y-2">{preview.rows.map((row, index) => <li key={row.id + ':' + index} className="qr-box break-words text-sm">
           <strong>{row.student}　{row.prize}　{row.outcome && outcomeLabel[row.outcome]}</strong>
           <p>{row.status === 'ready' ? (imported ? '已导入' : '可导入') : row.status === 'duplicate' ? '已存在' : row.message}</p>
@@ -372,9 +416,15 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </li>)}</ul>
         <div className="qr-actions">
           <GlassButton variant="primary" disabled={busy || imported || !preview.rows.some(row => row.status === 'ready')} onClick={() => void run(async () => {
-            setPreview(await rewardsApi.import(file, true)); setImported(true);
+            const result = await rewardsApi.import(file, true);
+            setPreview(result);
+            setImported(true);
+            if (result.hasSavedRounds) {
+              setHistoryRevision(revision => revision + 1);
+            }
           })}>确认导入有效记录</GlassButton>
-          <GlassButton disabled={busy} onClick={() => void run(async () => { await readDetail(preview.activityId); setImportOpen(false); })}>查看活动</GlassButton>
+          {preview.hasSavedRounds &&
+            <GlassButton disabled={busy} onClick={() => void run(async () => { await readDetail(preview.activityId); setImportOpen(false); })}>查看活动</GlassButton>}
         </div>
       </>}
     </ResponsiveDialog>}

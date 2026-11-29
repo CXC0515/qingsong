@@ -11,7 +11,7 @@ const { createWorkspaceContext, runWithWorkspace } = await import('../../context
 const { closeRosterDatabase } = await import('../../database/rosterDatabase');
 const { createClass, createStudent } = await import('../../repositories/rosterRepository');
 const { rewardStore } = await import('../../repositories/classroomRewardsRepository');
-const { createActivity, drawOnline, finishOnline, importRounds, changeReward, savePackage, getActivityDetail } = await import('./classroomRewardsService');
+const { createActivity, drawOnline, endOnline, finishOnline, importRounds, changeReward, savePackage, getActivityDetail } = await import('./classroomRewardsService');
 const { renderClassroomRewardsHtml } = await import('./classroomRewardsHtml');
 
 const workspace = createWorkspaceContext('primary-teacher', 'rewards-primary', 'teacher');
@@ -78,12 +78,21 @@ test('teachers have private presets and preserved per-activity starting snapshot
 test('online retries resolve one reward and stale actions cannot overwrite the state', () => {
   runWithWorkspace(workspace, () => {
     const activity = createActivity({ ...config, id: 'online' });
+    const list = () => rewardStore.activities(classId, config.date, config.date);
+    assert.ok(list().some(item => item.id === activity.id && !item.endedAt));
     const pending = drawOnline(activity.id, 'online-round', 0).activity.pending!;
+    assert.throws(() => endOnline(activity.id), /确认或取消本轮结果/);
     assert.deepEqual(drawOnline(activity.id, 'second-tab', 0).activity.pending, pending);
     assert.equal(finishOnline(activity.id, pending.id, false).rewards.length, 1);
     assert.equal(finishOnline(activity.id, pending.id, false).rewards.length, 1);
     assert.throws(() => finishOnline(activity.id, pending.id, true), /不同处理结果/);
     assert.equal(drawOnline(activity.id, 'stale-round', 0).activity.pending, null);
+    const ended = endOnline(activity.id);
+    assert.ok(ended.activity.endedAt);
+    assert.equal(list().find(item => item.id === activity.id)?.endedAt, ended.activity.endedAt);
+    assert.deepEqual(endOnline(activity.id), ended);
+    assert.equal(createActivity({ ...config, id: activity.id }).endedAt, ended.activity.endedAt);
+    assert.throws(() => drawOnline(activity.id, 'after-end', 1), /本场抽奖已结束/);
     const redeemed = changeReward(pending.id, 'use-voucher', 'redeem', '本周作业', null);
     assert.equal(redeemed.state, 'redeemed');
     assert.equal(changeReward(pending.id, 'other-tab', 'redeem', '', null).events.length, 1);
@@ -104,8 +113,18 @@ test('offline import is partial and idempotent, preserving actual prizes, studen
     const secondRound = { ...firstRound, id: 'offline-round-2', sequence: 2, studentId: 'missing' };
     file = { format: 'qingsong-classroom-rewards', version: 1, kitId: activity.kitId!, activityId: activity.id,
       classId, game: 'slot', exportedAt: now, rounds: [firstRound, secondRound] };
-    assert.deepEqual(importRounds(file, false).rows.map(row => row.status), ['ready', 'invalid']);
-    assert.equal(importRounds(file, true).added, 1);
+    const visible = () => rewardStore.activities(classId, config.date, config.date).some(item => item.id === activity.id);
+    assert.equal(visible(), false);
+    assert.throws(() => endOnline(activity.id), /离线活动/);
+    const preview = importRounds(file, false);
+    assert.deepEqual(preview.rows.map(row => row.status), ['ready', 'invalid']);
+    assert.equal(preview.hasSavedRounds, false);
+    assert.equal(importRounds({ ...file, rounds: [secondRound] }, true).hasSavedRounds, false);
+    assert.equal(visible(), false);
+    const imported = importRounds(file, true);
+    assert.equal(imported.added, 1);
+    assert.equal(imported.hasSavedRounds, true);
+    assert.equal(visible(), true);
     assert.equal(importRounds(file, true).added, 0);
     changeReward(firstRound.id, 'physical-delivery', 'redeem', '', null);
     file.rounds[1] = { ...secondRound, studentId: second };
