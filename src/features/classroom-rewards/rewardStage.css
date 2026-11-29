@@ -235,7 +235,7 @@
 .qr-stage-context { font-size:14px; color:#514076 }
 .qr-result { font-size:clamp(18px,3vw,34px) }
 .qr-result:empty { position:absolute }
-.qr-gacha-progress { position:absolute; inset:auto 12px 9px; font-size:14px }
+.qr-result-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 .qr-projection .qr-projection-caption { position:static; min-height:1.5em }
 .qr-stage-controls { display:flex; flex-wrap:wrap; gap:8px; justify-content:center }
 .qr-showcase .qr-stage-controls button,.qr-stage-panel button { min-height:44px; padding:6px 15px; border-radius:14px; border:.5px solid #c5b4e3; background:#f4f0fe; color:#41305f; font:inherit; font-weight:650; cursor:pointer }
@@ -243,6 +243,8 @@
 .qr-showcase .qr-stage-controls { max-width:100% }
 .qr-showcase .qr-stage-controls:has(> button:only-child) { width:min(100%,244px) }
 .qr-showcase .qr-stage-controls button:only-child { width:100% }
+.qr-showcase .qr-stage-controls .qr-reveal-button { display:grid; place-content:center; padding-block:4px; line-height:1.2 }
+.qr-reveal-button span:last-child { font-size:12px; font-weight:500 }
 .qr-stage-controls button:disabled { opacity:.55; cursor:default }
 .qr-stage-aside { display:grid; gap:9px; min-width:0 }
 .qr-stage-panel { background:#fffafd; color:#40344b; border:.5px solid #ded2f2; border-radius:16px; padding:10px 12px; font-size:14px; min-width:0; overflow-wrap:anywhere }

@@ -128,13 +128,16 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
       {activity.game === 'wheel' && <Wheel entries={entries} rotation={rotation} spinning={spinning} />}
       {activity.game === 'gashapon' && <Gashapon result={pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
       {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      <p className={'qr-result' + (activity.game === 'gashapon' && spinning ? ' qr-gacha-progress' : '')} aria-live="polite">
+      <p className={'qr-result' + (spinning ? ' qr-result-visually-hidden' : '')} aria-live="polite">
         {spinning ? '开奖中…' : pending ? activity.game !== 'gashapon' && pending.prize.name
           : student && !entries.length ? '可抽奖品已用完' : ''}
       </p>
       <div className="qr-stage-controls">
         {!pending && <button className="qr-main-button" disabled={!canDraw} onClick={onDraw}>{drawLabel[activity.game]}</button>}
-        {spinning && <button onClick={() => setRevealed(pending?.id)}>直接揭晓</button>}
+        {spinning && <button className="qr-reveal-button" onClick={() => setRevealed(pending?.id)}>
+          <span>直接揭晓</span>
+          <span aria-hidden="true">开奖中…</span>
+        </button>}
         {pending && !spinning && <>
           <button disabled={busy} onClick={() => onFinish(true)}>取消结果</button>
           <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
