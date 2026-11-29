@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
@@ -27,12 +28,13 @@ const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
   .sort((a, b) => a.studentNo.localeCompare(b.studentNo, 'zh-CN', { numeric: true })).map(student => student.id);
 
-export default function ClassroomRewards({ classes, students, initialClassId, initialActivityId }: {
+export default function ClassroomRewards({ classes, students, initialClassId, initialActivityId, onBackToToolbox }: {
   classes: SchoolClass[]; students: Student[]; initialClassId: string; initialActivityId?: string;
+  onBackToToolbox: () => void;
 }) {
   const [classId, setClass] = useState(initialClassId);
   const [participantIds, setParticipants] = useState(() => idsFor(students, initialClassId));
-  const [view, setView] = useState<View>('setup');
+  const [view, setView] = useState<View>(initialActivityId ? 'history' : 'setup');
   const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
   const [stageOpen, setStageOpen] = useState(false);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
@@ -170,7 +172,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     const byStudent = new Map(activity.participants.map(student => [student.id, student]));
     return <div className="qr-workspace space-y-4" aria-busy={busy}>
       <div className="qr-actions">
-        <GlassButton onClick={() => { setDetail(null); setStageOpen(false); setError(''); setNotice(''); }}>{view === 'history' ? '返回活动记录' : '返回工具箱'}</GlassButton>
+        <GlassButton onClick={() => { setDetail(null); setStageOpen(false); setError(''); setNotice(''); }}>{view === 'history' ? '返回活动记录' : '返回新建抽奖'}</GlassButton>
         {stageOpen && <GlassButton disabled={busy} onClick={() => void run(() => readDetail(activity.id))}>重新读取</GlassButton>}
         {activity.source === 'online' && !stageOpen &&
           (activity.pending || (nextParticipant(activity, rounds) && distribution(activity.pool, rounds, activity.game).length > 0)) &&
@@ -219,7 +221,13 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }
 
   return <div className="qr-workspace space-y-4" aria-busy={busy}>
-    <GlassSegments label="课堂工具箱" value={view} options={views} onChange={next => {
+    <header className="space-y-2">
+      <GlassButton variant="ghost" onClick={onBackToToolbox}>
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />返回课堂工具箱
+      </GlassButton>
+      <h1 className="text-xl font-bold">课堂抽奖</h1>
+    </header>
+    <GlassSegments label="课堂抽奖" value={view} options={views} onChange={next => {
       setView(next); setError(''); setNotice('');
     }} />
     {error && !importOpen && <div role="alert" className="qr-message">{error}</div>}
