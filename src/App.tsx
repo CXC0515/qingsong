@@ -80,7 +80,7 @@ const createInitialWorkflowState = (task: WorkbenchTask) => {
   return createEmptyWorkflowState(task);
 };
 
-type TaskSourcePage = 'workbench' | 'classroom' | 'diagnosis-workspace';
+type TaskSourcePage = 'workbench' | 'classroom' | 'diagnosis-workspace' | 'classroom-rewards';
 interface TaskNavigationContext {
   sourcePage: TaskSourcePage;
   classId: string;
@@ -240,7 +240,8 @@ export default function App() {
     if (!canLeaveTask()) return;
     if (activePage !== 'classroom-tasks') {
       taskSourceFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const sourcePage = activePage === 'workbench' || activePage === 'classroom' || activePage === 'diagnosis-workspace' ? activePage : null;
+      const sourcePage = activePage === 'workbench' || activePage === 'classroom' ||
+        activePage === 'diagnosis-workspace' || activePage === 'classroom-rewards' ? activePage : null;
       setTaskNavigation(sourcePage ? { sourcePage, classId: selectedClassId, studentId: selectedStudentId, scrollTop: document.querySelector<HTMLElement>('.app-shell-main')?.scrollTop ?? 0 } : null);
     }
     if (taskId===undefined) clearLessonRoute();
@@ -799,7 +800,7 @@ export default function App() {
             ? <ClassroomRewards key={rewardTool.activityId ?? 'new-draw'} classes={classes} students={students}
               initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardTool.activityId}
               onBackToToolbox={() => setRewardTool(null)} />
-            : <ClassroomToolbox onOpenRewards={() => setRewardTool({})} />)}
+            : <ClassroomToolbox onOpenTasks={() => openClassroomTask()} onOpenRewards={() => setRewardTool({})} />)}
           {activePage === 'classroom-tasks' && (
             <ClassroomTasksWorkspace
               students={students}
@@ -816,6 +817,7 @@ export default function App() {
               identityKey={authState.user.id}
               onOpenTask={taskId => openClassroomTask(taskId)}
               onBack={returnFromClassroomTask}
+              openedFromToolbox={taskNavigation?.sourcePage === 'classroom-rewards'}
               onNavigate={handleNavigate}
             />
           )}

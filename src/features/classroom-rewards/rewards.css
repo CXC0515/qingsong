@@ -1,4 +1,4 @@
-.qr-workspace { width:100%; max-width:1050px; margin-inline:auto; padding:clamp(12px,2.5vw,24px); min-width:0 }
+.qr-workspace { width:100%; padding:clamp(12px,2.5vw,24px); min-width:0 }
 .qr-box { min-width:0; border:.5px solid var(--color-slate-300,#cbd5e1); border-radius:12px; padding:12px }
 .dark .qr-box { border-color:var(--color-zinc-700,#3f3f46) }
 .qr-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }

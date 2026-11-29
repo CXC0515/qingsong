@@ -95,6 +95,7 @@ export default function AppLayout({
   const selectPage=(pageId:PageId)=>{onSelectPage(pageId);setMobileNavOpen(false);};
   const currentGroup=navGroups.find(group=>group.items.some(item=>item.id===activePage));
   const currentItem=currentGroup?.items.find(item=>item.id===activePage);
+  const sidebarPage = currentItem?.sidebarParent ?? activePage;
   // Only the workbench uses the global class for its quick-entry defaults.
   const showGlobalClassPicker=activePage==='workbench';
   const avatar=(teacherProfile.nickname.trim()||teacherProfile.realName.trim()||'师')[0];
@@ -113,8 +114,8 @@ export default function AppLayout({
             return <div key={group.id} className="qs-nav-section">
               {group.id==='entry'&&<p className="qs-nav-caption">今天</p>}
               {!isSingle&&<button className="qs-nav-group" aria-expanded={isExpanded} onClick={()=>onToggleGroup(group.id)}><span>{group.label}</span><ChevronDown className={'h-3 w-3 '+(isExpanded?'rotate-180':'')}/></button>}
-              {isExpanded&&group.items.map(item=>{
-                const Icon=isSingle?GroupIcon:item.icon,isActive=item.id===activePage;
+              {isExpanded&&group.items.filter(item => !item.sidebarParent).map(item=>{
+                const Icon=isSingle?GroupIcon:item.icon,isActive=item.id===sidebarPage;
                 return <button key={item.id} id={'sidebar-item-'+item.id} aria-current={isActive?'page':undefined} className="qs-nav-item" onClick={()=>selectPage(item.id)}><Icon className="h-[18px] w-[18px] shrink-0"/><span>{isSingle?group.label:item.label}</span>{Boolean(item.badge)&&<span className="qs-nav-badge">{item.badge}</span>}</button>;
               })}
             </div>;

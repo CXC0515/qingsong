@@ -221,9 +221,9 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }
 
   return <div className="qr-workspace space-y-4" aria-busy={busy}>
-    <header className="space-y-2">
-      <GlassButton variant="ghost" onClick={onBackToToolbox}>
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />返回课堂工具箱
+    <header className="flex items-center gap-2">
+      <GlassButton variant="ghost" aria-label="返回课堂工具箱" title="返回课堂工具箱" onClick={onBackToToolbox}>
+        <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
       </GlassButton>
       <h1 className="text-xl font-bold">课堂抽奖</h1>
     </header>
