@@ -221,15 +221,13 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }
 
   return <div className="qr-workspace space-y-4" aria-busy={busy}>
-    <header className="flex items-center gap-2">
+    <header className="qs-record-context qr-workspace-toolbar">
       <GlassButton variant="ghost" className="shrink-0" aria-label="返回课堂工具箱" title="返回课堂工具箱" onClick={onBackToToolbox}>
         <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
       </GlassButton>
-      <div className="qr-workspace-tabs min-w-0">
-        <GlassSegments label="课堂抽奖" value={view} options={views} onChange={next => {
-          setView(next); setError(''); setNotice('');
-        }} />
-      </div>
+      <GlassSegments label="课堂抽奖" value={view} options={views} onChange={next => {
+        setView(next); setError(''); setNotice('');
+      }} />
     </header>
     {error && !importOpen && <div role="alert" className="qr-message">{error}</div>}
     {notice && <div role="status" className="qr-message">{notice}</div>}
