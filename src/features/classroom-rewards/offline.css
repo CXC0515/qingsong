@@ -1,0 +1,22 @@
+:root { font-family:system-ui,sans-serif; color:#222; background:#f9f8fa }
+body { margin:0 }
+.qr-offline { max-width:850px; margin:auto; padding:clamp(12px,3vw,24px) }
+.qr-offline h1 { margin:0; font-size:24px; overflow-wrap:anywhere }
+.qr-offline header p { margin:4px 0 12px }
+.qr-offline details { margin-top:8px; background:white; border:.5px solid #d9d5de; border-radius:12px }
+.qr-offline details li { overflow-wrap:anywhere }
+.qr-offline summary { cursor:pointer; min-height:44px; box-sizing:border-box; padding:12px }
+.qr-offline-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.qr-offline button,.qr-offline input,.qr-offline select { box-sizing:border-box; min-height:44px; font:inherit }
+.qr-offline button { border:.5px solid #c5b4e3; border-radius:10px; padding:6px 12px; color:#41305f; background:#f4f0fe; cursor:pointer }
+.qr-offline button:disabled { opacity:.5; cursor:not-allowed }
+.qr-offline dialog { max-width:min(650px,calc(100vw - 32px)); max-height:calc(100dvh - 24px); border:.5px solid #c5b4e3; border-radius:16px; box-sizing:border-box }
+.qr-offline dialog::backdrop { background:#30274680 }
+.qr-offline-fields,.qr-offline fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin:8px 0; min-width:0 }
+.qr-offline label { display:grid; gap:4px; font-size:14px }
+.qr-offline input,.qr-offline select { max-width:200px; width:100%; padding:4px 8px }
+.qr-offline input[type=number] { width:86px }
+
+.qr-offline-roster-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0; }
+.qr-offline-roster-row label { display:flex; align-items:center; flex:1; min-width:145px; }
+.qr-offline-roster-row input { width:auto; }

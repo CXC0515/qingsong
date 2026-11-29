@@ -12,10 +12,12 @@ import BehaviorTagEditor from './BehaviorTagEditor';
 import { behaviorApi } from '../../services/classroomBehaviorApi';
 import { behaviorKinds, type BehaviorList } from '../../domain/classroomBehavior';
 import { today, action } from '../classroom-tasks/ClassroomTaskDialogs';
+import { StudentRewardRecords } from '../classroom-rewards/RewardRecords';
 import { taskApi } from '../../services/classroomTaskApi';
 
 interface StudentProfileV2Props {
   active: boolean;
+  onOpenRewardActivity: (id: string) => void;
   onOpenClassroomTask: (taskId: string, studentId: string) => void;
   students: Student[];
   committeeRoles: CommitteeRole[];
@@ -46,6 +48,7 @@ const statusStyle = {
 
 export default function StudentProfileV2({
   active,
+  onOpenRewardActivity,
   onOpenClassroomTask,
   students,
   committeeRoles,
@@ -159,6 +162,7 @@ export default function StudentProfileV2({
 
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5">
           <section className="space-y-5">
+            <StudentRewardRecords key={selectedStudent.id} studentId={selectedStudent.id} onActivity={onOpenRewardActivity} />
             <div className="glass-panel space-y-3 rounded-[24px] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">近期学习与课堂记录</h3><div className="flex gap-2">{[7,30].map(n=><button key={n} className={action} aria-pressed={days===n} onClick={()=>setDays(n)}>近{n}天{days===n?' ✓':''}</button>)}</div></div>
               <p className="text-xs text-slate-500">{from} 至 {endDate} · 只汇总教师记录，可查看来源；没有记录不代表没有表现。</p>

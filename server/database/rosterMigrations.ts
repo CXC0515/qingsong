@@ -456,6 +456,40 @@ migrations.push({version:21,sql:`
   ALTER TABLE assistant_schedule_proposals ADD COLUMN expected_fingerprint TEXT NOT NULL DEFAULT '';
 `});
 
+migrations.push({version:22,sql:`
+  CREATE TABLE classroom_reward_packages (
+    owner_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, pool_json TEXT NOT NULL,
+    revision INTEGER NOT NULL, PRIMARY KEY (owner_id, id)
+  );
+  CREATE TABLE classroom_reward_catalogue (
+    owner_id TEXT NOT NULL, id TEXT NOT NULL, prize_json TEXT NOT NULL, PRIMARY KEY (owner_id, id)
+  );
+  CREATE TABLE classroom_reward_activities (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, class_id TEXT NOT NULL REFERENCES classes(id),
+    activity_date TEXT NOT NULL, kit_id TEXT UNIQUE, snapshot_json TEXT NOT NULL,
+    pending_json TEXT
+  );
+  CREATE INDEX classroom_reward_activity_lookup
+    ON classroom_reward_activities (class_id, activity_date DESC);
+  CREATE TABLE classroom_reward_rounds (
+    id TEXT PRIMARY KEY, activity_id TEXT NOT NULL REFERENCES classroom_reward_activities(id),
+    sequence INTEGER NOT NULL, snapshot_json TEXT NOT NULL,
+    UNIQUE (activity_id, sequence)
+  );
+  CREATE TABLE classroom_rewards (
+    round_id TEXT PRIMARY KEY REFERENCES classroom_reward_rounds(id),
+    student_id TEXT NOT NULL REFERENCES students(id), admitted_at TEXT NOT NULL, admitted_by TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'redeemed', 'revoked'))
+  );
+  CREATE INDEX classroom_reward_student_lookup ON classroom_rewards (student_id, admitted_at DESC);
+  CREATE TABLE classroom_reward_events (
+    id TEXT PRIMARY KEY, reward_id TEXT NOT NULL REFERENCES classroom_rewards(round_id),
+    action TEXT NOT NULL CHECK (action IN ('redeem', 'undo', 'revoke')),
+    actor TEXT NOT NULL, occurred_at TEXT NOT NULL, note TEXT NOT NULL
+  );
+  CREATE INDEX classroom_reward_event_lookup ON classroom_reward_events (reward_id);
+`});
+
 export const runRosterMigrations = (database: Database.Database) => {
   const currentVersion = database.pragma('user_version', { simple: true }) as number;
   const pending = migrations.filter(migration => migration.version > currentVersion);

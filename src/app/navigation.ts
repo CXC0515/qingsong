@@ -18,6 +18,7 @@ import {
   Sparkles,
   Trophy,
   Users,
+  Wrench,
   Workflow
 } from 'lucide-react';
 import type React from 'react';
@@ -30,6 +31,7 @@ export type PageId =
   | 'class-mgmt'
   | 'student-mgmt'
   | 'classroom'
+  | 'classroom-rewards'
   | 'classroom-tasks'
   | 'schedule'
   | 'tag-mgmt'
@@ -49,6 +51,7 @@ export interface NavItem {
   label: string;
   icon: React.ElementType;
   badge?: number;
+  sidebarParent?: PageId;
 }
 
 export interface NavGroup {
@@ -73,7 +76,8 @@ export function createNavGroups(activeGradingTaskCount: number): NavGroup[] {
       label: '教学工作',
       icon: BookOpen,
       items: [
-        { id: 'classroom-tasks', label: '课堂任务', icon: ClipboardCheck },
+        { id: 'classroom-rewards', label: '课堂工具箱', icon: Wrench },
+        { id: 'classroom-tasks', label: '课堂任务', icon: ClipboardCheck, sidebarParent: 'classroom-rewards' },
         { id: 'lesson-plan', label: 'AI 教案', icon: FileText },
         { id: 'grading-workspace', label: 'AI 批改', icon: Workflow, badge: activeGradingTaskCount },
         { id: 'diagnosis-workspace', label: '学情诊断', icon: BarChart3 }

@@ -45,6 +45,7 @@ interface VirtualClassroomProps {
   selectedClassId: string;
   onSelectClass: (classId: string) => void;
   onCreateClass: () => void;
+  onOpenClassroomRewards: (classId: string) => void;
   onOpenClassroomTasks: (classId: string) => void;
   onManageStudent: (studentId: string) => void;
   onViewStudentProfile: (studentId: string) => void;
@@ -72,6 +73,7 @@ export default function VirtualClassroom({
   selectedClassId,
   onSelectClass,
   onCreateClass,
+  onOpenClassroomRewards,
   onOpenClassroomTasks,
   onManageStudent,
   onViewStudentProfile,
@@ -586,6 +588,7 @@ export default function VirtualClassroom({
         </div>
         <div className="qs-classroom-tools">
           {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomTasks(effectiveClassId)} variant="primary" containerClassName="qs-classroom-record-action" className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold"><BookOpen className="h-4 w-4" />记录本班课堂任务</GlassButton>}
+          {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomRewards(effectiveClassId)} className="min-h-11 px-3 text-sm">课堂抽奖</GlassButton>}
           <ClassPicker disabled={saving} classes={classes.filter(c=>c.status==='active')} value={effectiveClassId} onChange={id=>{if(!editMode||window.confirm('座位修改尚未保存，切换班级将放弃修改。继续切换吗？'))onSelectClass(id);}}/>
 
           {editMode ? (

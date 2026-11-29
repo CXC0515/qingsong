@@ -28,7 +28,7 @@ const defaults: RecordProject[] = [
   ...quickProjects.map(p=>({...p,category:'study' as const})),
   ...behaviorKinds.map(p=>({...p,category:'behavior' as const,mode:'event' as const,positive:'',negative:''})),
 ];
-export default function ClassroomTasksWorkspace({ students, classes, initialClassId, initialTaskId, initialStudentId, identityKey, onOpenTask, onBack, onNavigate, onSelectClass, scheduleItemId, lessonDate, onClearLesson, headerContextTarget, lessonLabel }: { students: RosterStudent[]; classes: SchoolClass[]; initialClassId: string; initialTaskId?: string; initialStudentId?: string; identityKey: string; onOpenTask: (id: string) => void; onBack: () => void; onNavigate: (id: string) => void; onSelectClass?: (id:string)=>void; scheduleItemId?:string;lessonDate?:string;headerContextTarget?:HTMLElement|null;lessonLabel?:string;onClearLesson?:()=>void }) {
+export default function ClassroomTasksWorkspace({ students, classes, initialClassId, initialTaskId, initialStudentId, identityKey, onOpenTask, onBack, openedFromToolbox, onNavigate, onSelectClass, scheduleItemId, lessonDate, onClearLesson, headerContextTarget, lessonLabel }: { students: RosterStudent[]; classes: SchoolClass[]; initialClassId: string; initialTaskId?: string; initialStudentId?: string; identityKey: string; onOpenTask: (id: string) => void; onBack: () => void; openedFromToolbox: boolean; onNavigate: (id: string) => void; onSelectClass?: (id:string)=>void; scheduleItemId?:string;lessonDate?:string;headerContextTarget?:HTMLElement|null;lessonLabel?:string;onClearLesson?:()=>void }) {
   const state = useClassroomTasks(identityKey, initialTaskId);
   const [tab,setTab]=useState<'record'|'followup'|'history'>('record');
   const [projects,setProjects]=useState<RecordProject[]>(()=>readProjects(identityKey));
@@ -75,7 +75,11 @@ export default function ClassroomTasksWorkspace({ students, classes, initialClas
   return <section id="classroom-tasks-page" className="w-full min-w-0 space-y-3 text-slate-900 dark:text-slate-100">
     {!initialTaskId&&tab==='record'&&scheduleItemId&&headerContextTarget&&createPortal(<><span>{lessonLabel??'课次记录'}</span><button type="button" onClick={()=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true})))onClearLesson?.();}}>自由记录</button></>,headerContextTarget)}
     <header className="qs-record-context">
-      {initialTaskId ? <><GlassButton onClick={onBack} aria-label="返回来源页面"><ArrowLeft className="h-5 w-5"/></GlassButton><h2 className="text-xl font-bold">课堂任务</h2></> : <>
+      {(initialTaskId || openedFromToolbox) && <GlassButton variant="ghost" onClick={onBack}
+        aria-label={openedFromToolbox ? '返回课堂工具箱' : '返回来源页面'}>
+        <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+      </GlassButton>}
+      {initialTaskId ? <h2 className="text-xl font-bold">课堂任务</h2> : <>
         {tab==='record'&&<GlassSegments label="记录类别" value={project?.category??'study'} options={[{value:'study',label:'学业检查'},{value:'behavior',label:'课堂表现'}]} onChange={category=>{const next=projects.find(p=>p.category===category);return next?selectProject(next):false;}}/>}
         {tab!=='record'&&<h2 className="text-lg font-bold">课堂任务</h2>}
         <ClassPicker classes={tab==='record'?classes.filter(c=>c.status==='active'):classes} value={classId} allowAll={tab!=='record'} onChange={id=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setClassId(id);if(tab==='record'){if(id!==classId)onClearLesson?.();onSelectClass?.(id);}setOffset(0);}}}/>
