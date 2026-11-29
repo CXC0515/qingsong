@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronsUpDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
@@ -314,7 +314,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人，{plannedDraws} 次）</summary>
           <div className="qr-actions">
             <GlassButton aria-haspopup="dialog" onClick={() => setCountEditor({ title: '默认每人可抽次数', count: passes, canReset: false })}>
-              默认每人 {passes} 次
+              默认每人 {passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
             </GlassButton>
             <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选并按学号排列</GlassButton>
             <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
@@ -327,24 +327,26 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
               setParticipants(next);
             }}>随机排序</GlassButton>
           </div>
-          {[...selectedRoster,
-            ...currentRoster.filter(student => !participantIds.includes(student.id))].map(student => {
-              const index = participantIds.indexOf(student.id);
-              return <div className="qr-list-row" key={student.id}>
-                <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={index >= 0} onChange={event =>
-                  setParticipants(event.target.checked ? [...participantIds, student.id] : participantIds.filter(id => id !== student.id))} />
-                  {index >= 0 ? (index + 1) + '. ' : ''}{student.studentNo} {student.name}</label>
-                {index >= 0 && <div className="qr-actions">
-                  <GlassButton aria-haspopup="dialog" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数：' + (drawCounts[student.id] ?? passes) + ' 次'}
-                    onClick={() => setCountEditor({ studentId: student.id, title: student.studentNo + ' ' + student.name + ' 可抽次数',
-                      count: drawCounts[student.id] ?? passes, canReset: Object.hasOwn(drawCounts, student.id) })}>
-                    {drawCounts[student.id] ?? passes} 次
-                  </GlassButton>
-                  <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>上移</GlassButton>
-                  <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>下移</GlassButton>
-                </div>}
-              </div>;
-            })}
+          <div className="qr-roster">
+            {[...selectedRoster,
+              ...currentRoster.filter(student => !participantIds.includes(student.id))].map(student => {
+                const index = participantIds.indexOf(student.id);
+                return <div className="qr-list-row qr-roster-row" key={student.id}>
+                  <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={index >= 0} onChange={event =>
+                    setParticipants(event.target.checked ? [...participantIds, student.id] : participantIds.filter(id => id !== student.id))} />
+                    <span>{index >= 0 ? (index + 1) + '. ' : ''}{student.studentNo} {student.name}</span></label>
+                  {index >= 0 && <div className="qr-actions qr-roster-actions">
+                    <GlassButton aria-haspopup="dialog" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数：' + (drawCounts[student.id] ?? passes) + ' 次'}
+                      onClick={() => setCountEditor({ studentId: student.id, title: student.studentNo + ' ' + student.name + ' 可抽次数',
+                        count: drawCounts[student.id] ?? passes, canReset: Object.hasOwn(drawCounts, student.id) })}>
+                      {drawCounts[student.id] ?? passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
+                    </GlassButton>
+                    <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>上移</GlassButton>
+                    <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>下移</GlassButton>
+                  </div>}
+                </div>;
+              })}
+          </div>
         </details>
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">活动信息</summary>
