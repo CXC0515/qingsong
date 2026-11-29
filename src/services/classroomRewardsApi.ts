@@ -23,7 +23,7 @@ const activityPath = (id: string) => '/activities/' + encodeURIComponent(id);
 
 export interface StartActivity {
   id: string; source: Activity['source']; classId: string; participantIds: string[];
-  pool: Pool; game: Game; date: string; name: string; reason: string; passes: number;
+  pool: Pool; game: Game; date: string; name: string; reason: string; passes: number; drawCounts?: Record<string, number>;
 }
 export const rewardsApi = {
   packages: () => json<Package[]>('/packages'),

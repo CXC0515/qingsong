@@ -17,7 +17,7 @@ interface State {
 const participantById = new Map(activity.participants.map(student => [student.id, student]));
 const originalOrder = activity.participants.map(student => student.id);
 const activeActivity = (state: State): Activity => ({
-  ...activity, participants: (state.participantIds ?? originalOrder).flatMap(id => {
+  ...activity, pool: state.pool, participants: (state.participantIds ?? originalOrder).flatMap(id => {
     const student = participantById.get(id);
     return student ? [student] : [];
   }),
@@ -110,7 +110,7 @@ function Offline() {
     </div>
     <p role="status">{message || (storageAvailable ? '请在关闭页面前导出记录。' : '本浏览器无法保存进度，关闭前请导出记录。')}</p>
     <details><summary>参与名单（{currentActivity.participants.length} 人）</summary><ol>{currentActivity.participants.map(student =>
-      <li key={student.id}>{student.number} {student.name}</li>)}</ol></details>
+      <li key={student.id}>{student.number} {student.name}　{student.drawCount ?? activity.passes} 次</li>)}</ol></details>
     <details><summary>本场记录（{state.rounds.length} 笔）</summary><ol>{[...state.rounds].reverse().map(round =>
       <li key={round.id}>{activity.participants.find(student => student.id === round.studentId)?.name}　{round.prize.name}　{outcomeLabel[round.outcome]}</li>)}</ol></details>
     <dialog ref={rosterDialog} aria-label="编辑参与名单" onClose={() => setRosterDraft(null)}>
@@ -132,7 +132,7 @@ function Offline() {
           return <div className="qr-offline-roster-row" key={id}>
             <label><input type="checkbox" checked={index >= 0} onChange={event =>
               setRosterDraft(event.target.checked ? [...rosterDraft, id] : rosterDraft.filter(candidate => candidate !== id))} />
-              {student.number} {student.name}
+              {student.number} {student.name}　{student.drawCount ?? activity.passes} 次
             </label>
             {index >= 0 && <>
               <button type="button" disabled={index === 0} onClick={() => move(-1)}>上移</button>

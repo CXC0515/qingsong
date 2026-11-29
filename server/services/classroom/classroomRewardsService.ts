@@ -40,10 +40,13 @@ export function createActivity(input: z.infer<typeof activitySchema>) {
       id: input.id, source: input.source, classId: input.classId, name: input.name, date: input.date,
       reason: input.reason, game: input.game, passes: input.passes, pool: input.pool,
     };
+    const drawCountFor = (id: string) => input.drawCounts === undefined ? undefined
+      : Object.hasOwn(input.drawCounts, id) ? input.drawCounts[id] : input.passes;
     if (existing) {
       const { className, participants, kitId, pending, endedAt, ...saved } = existing;
       if (JSON.stringify(saved) !== JSON.stringify(config)
-          || JSON.stringify(participants.map(student => student.id)) !== JSON.stringify(input.participantIds)) {
+          || JSON.stringify(participants.map(student => [student.id, student.drawCount]))
+            !== JSON.stringify(input.participantIds.map(id => [id, drawCountFor(id)]))) {
         throw new RewardError(409, '活动编号对应另一份配置，本次未保存。请查看已有活动。');
       }
       return existing;
@@ -55,7 +58,7 @@ export function createActivity(input: z.infer<typeof activitySchema>) {
     const participants = input.participantIds.map(id => {
       const student = roster.get(id);
       if (!student) throw new RewardError(422, '参与名单中有学生已不在本班，本次未创建活动。请刷新名单。');
-      return { id, name: student.name, number: student.studentNo };
+      return { id, name: student.name, number: student.studentNo, drawCount: drawCountFor(id) };
     });
     if (!distribution(input.pool, [], input.game).length) {
       throw new RewardError(422, '没有可抽奖品，本次未创建活动。请检查份数和等级权重。');
