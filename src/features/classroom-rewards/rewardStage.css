@@ -79,7 +79,7 @@
   box-shadow: inset -5px -5px 7px #26373431, 0 3px 4px #203b4538;
   transform: rotate(var(--tilt,0deg));
 }
-.qr-gacha-hopper .qr-gacha-ball { top: 0; left: 0; width: 38px; height: 38px; }
+.qr-gacha-hopper .qr-gacha-ball { top: 0; left: 0; width: 38px; height: 38px; transform:var(--capsule-rest) }
 .qr-gacha-base {
   position: absolute; background: linear-gradient(110deg,#b5f2d2 0%,#8cddb8 65%,#53ac92 100%);
   left: 0; right: 0; bottom: 2px; height: 174px; border: 4px solid #1b534b;
@@ -259,27 +259,58 @@
 .qr-stage-projection-button { justify-self:start; padding:0; border:0; background:none }
 .qr-stage-projection-button p { margin-block-start:6px }
 .qr-projection { min-height:96dvh; box-sizing:border-box; font-family:system-ui,sans-serif }
-.qr-wheel-disc { transform-box:fill-box; transform-origin:center; transition-property:transform; transition-timing-function:cubic-bezier(.12,.63,.13,1) }
+.qr-wheel-disc { transform-box:fill-box; transform-origin:center; transition-property:transform; transition-timing-function:cubic-bezier(.333333,1,.666667,1) }
 .qr-gacha-scene { min-height:400px }
 .qr-gacha-machine::before { background:#6a329b4a }
 .qr-gacha-machine *, .qr-gacha-machine *::before, .qr-gacha-machine *::after,.qr-slot-cabinet,.qr-slot-cabinet *, .qr-slot-cabinet *::before, .qr-slot-cabinet *::after { box-sizing:border-box }
 .qr-showcase .qr-gacha-knob { opacity:1; min-height:0; padding:0; border:4px solid #215248; border-radius:50%; background:#fff3cb; cursor:pointer }
-.qr-gacha-running .qr-gacha-hopper .qr-gacha-ball { animation:qr-capsule-mix .72s ease-out 2 }
-.qr-gacha-running .qr-gacha-hopper .qr-gacha-ball:nth-child(even) { animation-direction:reverse }
-@keyframes qr-capsule-mix { 30% { translate:8px -60px; rotate:90deg } 65% { translate:-9px -18px; rotate:155deg } }
+.qr-gacha-running .qr-gacha-base { animation:qr-gacha-machine-bounce 350ms 1660ms both }
+.qr-gacha-running .qr-gacha-cap,.qr-gacha-running .qr-gacha-hopper { animation:qr-gacha-hopper-kick 350ms 1660ms both }
+.qr-gacha-running .qr-gacha-chute { animation:qr-gacha-chute-bump 300ms 1660ms both }
+@keyframes qr-gacha-machine-bounce {
+  0%,100% { transform: none; }
+  24% { transform: scale(1.045,.95); }
+  58% { transform: scale(.98,1.023); }
+  80% { transform: scale(1.011,.992); }
+}
+@keyframes qr-gacha-hopper-kick {
+  0%,100% { transform: none; }
+  24% { transform: translateY(5px) rotate(-2deg); }
+  58% { transform: translateY(-3px) rotate(1deg); }
+}
+@keyframes qr-gacha-chute-bump {
+  28% { transform: scale(1.08,.88); }
+  66% { transform: scale(.97,1.06); }
+}
 .qr-gacha-open .qr-gacha-drop { opacity:1; transform:translate(40px,9px) rotate(218deg) }
 .qr-gacha-opened { width:84px; height:30px; position:relative; margin:0 auto }
 .qr-gacha-opened::before,.qr-gacha-opened::after { content:""; position:absolute; top:8px; width:35px; height:19px; border:2px solid #244c43 }
 .qr-gacha-opened::before { background:#fff8e6; left:4px; border-radius:30px 30px 0 0; transform:rotate(-26deg) }
 .qr-gacha-opened::after { background:var(--prize-color,#ffa185); right:4px; border-radius:0 0 30px 30px; transform:rotate(21deg) }
 .qr-gacha-drawn { position:absolute; z-index:4; top:50%; left:50%; transform:translate(-50%,-50%); width:min(336px,94%); background:#fff9df; border:.5px solid #23574c; border-radius:23px; padding:12px; box-shadow:0 9px #245a4938; overflow-wrap:anywhere; text-align:center }
+@media (prefers-reduced-motion:no-preference) {
+  .qr-gacha-drawn { animation:qr-gacha-reveal 460ms both }
+  .qr-gacha-opened::before,.qr-gacha-opened::after { animation:qr-gacha-split 490ms 65ms both }
+}
+.qr-gacha-opened::before { --open-x:-12px; --open-rotate:-26deg }
+.qr-gacha-opened::after { --open-x:12px; --open-rotate:21deg }
+@keyframes qr-gacha-reveal {
+  0% { opacity: 0; transform: translate(-50%,-34%) scale(.73,.64); animation-timing-function: cubic-bezier(.19,.62,.3,1); }
+  44% { opacity: 1; transform: translate(-50%,-52%) scale(.98,1.10); animation-timing-function: ease-in-out; }
+  70% { transform: translate(-50%,-48%) scale(1.025,.96); }
+  100% { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+}
+@keyframes qr-gacha-split {
+  0% { transform: translateX(calc(var(--open-x) * -.8)) scale(1.16,.84); animation-timing-function: ease-out; }
+  44% { transform: translate(calc(var(--open-x) * 1.44),-10px) rotate(var(--open-rotate)); animation-timing-function: ease-in; }
+  72% { transform: translateX(calc(var(--open-x) * .85)) rotate(calc(var(--open-rotate) * .72)) scale(1.07,.92); }
+  to { transform: translateX(var(--open-x)) rotate(var(--open-rotate)); }
+}
 .qr-gacha-drawn strong { display:block; font-size:clamp(21px,4vw,34px); line-height:1.15 }
 .qr-slot-icon { width:1.8em; height:1.8em; flex:none; vertical-align:middle }
 .qr-slot-label { display:flex; align-items:center; gap:6px; min-height:30px }
 .qr-slot-reel-cell .qr-slot-icon { width:80%; height:80%; filter:drop-shadow(0 3px 2px #73503b45) }
 .qr-slot-reel-strip { transform:translateY(0) }
-.qr-slot-spinning .qr-slot-reel-strip { animation:qr-slot-roll .48s linear calc(2 + var(--column)) }
-@keyframes qr-slot-roll { from { transform:translateY(calc(-3 * var(--reel-cell))) } to { transform:translateY(0) } }
 .qr-showcase .qr-slot-lever { background:none; border:0; padding:0; min-height:44px; cursor:pointer }
 .qr-slot-spinning .qr-slot-lever-arm { transform:rotate(46deg) }
 @media (max-width:760px) { .qr-stage { grid-template-columns:minmax(0,1fr) } }

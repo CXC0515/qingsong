@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { GlassButton } from '../../components/glass/Glass';
+import '../../components/glass/runtime/liquid-glass.css';
 import { games, lockRound, settleRound, tiers, type Activity, type ExportFile, type Pending, type Pool, type Round } from '../../domain/classroomRewards';
 import { downloadFile } from './download';
 import { outcomeLabel, Projection, RewardStage } from './RewardStage';
@@ -92,7 +94,19 @@ function Offline() {
 
   return <main className="qr-offline">
     <header><h1>{activity.name}</h1><p>{activity.className}　{games[activity.game]}　离线活动</p></header>
-    <RewardStage activity={currentActivity} {...state} busy={false} onDraw={() => {
+    <RewardStage activity={currentActivity} {...state} busy={false} offlineControls={{
+      roster: <GlassButton disabled={!!state.pending} onClick={() => setRosterDraft([...(state.participantIds ?? originalOrder)])}>改名单和顺序</GlassButton>,
+      pool: <GlassButton disabled={!!state.pending} onClick={() => { setPoolError(''); setDraft(structuredClone(state.pool)); }}>调整奖池</GlassButton>,
+      records: <section className="qr-stage-panel qr-offline-records">
+        <details>
+          <summary>本场记录（{state.rounds.length} 笔）</summary>
+          <ol>{[...state.rounds].reverse().map(round =>
+            <li key={round.id}><span>{participantById.get(round.studentId)?.name}　{round.prize.name}</span><span>{outcomeLabel[round.outcome]}</span></li>)}</ol>
+        </details>
+        <GlassButton disabled={!!state.pending || !state.rounds.length} onClick={exportRounds}>导出 JSON</GlassButton>
+        <p role="status">{message || (storageAvailable ? '关闭页面前请导出记录。' : '本浏览器无法保存进度，关闭前请导出记录。')}</p>
+      </section>,
+    }} onDraw={() => {
       const data = latest.current;
       if (data.pending) return;
       const pending = lockRound(activeActivity(data), data.pool, data.rounds, uid(), now(), crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32);
@@ -103,16 +117,6 @@ function Offline() {
       update({ ...data, pending: null, rounds: [...data.rounds, settleRound(data.pending, cancel, now())] });
       if (storageAvailable) setMessage(cancel ? '本轮已取消，库存已退回。' : '本轮已记录，请在课后导出 JSON。');
     }} />
-    <div className="qr-offline-actions">
-      <button disabled={!!state.pending} onClick={() => setRosterDraft([...(state.participantIds ?? originalOrder)])}>改名单和顺序</button>
-      <button disabled={!!state.pending} onClick={() => { setPoolError(''); setDraft(structuredClone(state.pool)); }}>调整奖池</button>
-      <button disabled={!!state.pending || !state.rounds.length} onClick={exportRounds}>导出 JSON</button>
-    </div>
-    <p role="status">{message || (storageAvailable ? '请在关闭页面前导出记录。' : '本浏览器无法保存进度，关闭前请导出记录。')}</p>
-    <details><summary>参与名单（{currentActivity.participants.length} 人）</summary><ol>{currentActivity.participants.map(student =>
-      <li key={student.id}>{student.number} {student.name}　{student.drawCount ?? activity.passes} 次</li>)}</ol></details>
-    <details><summary>本场记录（{state.rounds.length} 笔）</summary><ol>{[...state.rounds].reverse().map(round =>
-      <li key={round.id}>{activity.participants.find(student => student.id === round.studentId)?.name}　{round.prize.name}　{outcomeLabel[round.outcome]}</li>)}</ol></details>
     <dialog ref={rosterDialog} aria-label="编辑参与名单" onClose={() => setRosterDraft(null)}>
       {rosterDraft && <form onSubmit={event => {
         event.preventDefault();
@@ -135,14 +139,14 @@ function Offline() {
               {student.number} {student.name}　{student.drawCount ?? activity.passes} 次
             </label>
             {index >= 0 && <>
-              <button type="button" disabled={index === 0} onClick={() => move(-1)}>上移</button>
-              <button type="button" disabled={index === rosterDraft.length - 1} onClick={() => move(1)}>下移</button>
+              <GlassButton type="button" disabled={index === 0} onClick={() => move(-1)}>上移</GlassButton>
+              <GlassButton type="button" disabled={index === rosterDraft.length - 1} onClick={() => move(1)}>下移</GlassButton>
             </>}
           </div>;
         })}
         <div className="qr-offline-actions">
-          <button type="button" onClick={() => rosterDialog.current?.close()}>取消</button>
-          <button type="submit" disabled={!rosterDraft.length}>保存名单</button>
+          <GlassButton type="button" onClick={() => rosterDialog.current?.close()}>取消</GlassButton>
+          <GlassButton variant="primary" type="submit" disabled={!rosterDraft.length}>保存名单</GlassButton>
         </div>
       </form>}
     </dialog>
@@ -176,15 +180,15 @@ function Offline() {
             <label>类型<select value={prize.kind} onChange={event => replace({ kind: event.target.value as 'physical' | 'voucher' })}><option value="physical">实物</option><option value="voucher">奖券</option></select></label>
             <label>等级<select value={prize.tier} onChange={event => replace({ tier: event.target.value as typeof prize.tier })}>{tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.label}</option>)}</select></label>
             <label>剩余份数<input type="number" min="0" max={10000 - used} required value={Math.max(0, prize.quantity - used)} onChange={event => replace({ quantity: used + Number(event.target.value) })} /></label>
-            <button type="button" onClick={() => setDraft({ ...draft, prizes: draft.prizes.filter(item => item.id !== prize.id),
-              slotBindings: Object.fromEntries(Object.entries(draft.slotBindings).filter(([, id]) => id !== prize.id)) })}>移除奖品</button>
+            <GlassButton type="button" onClick={() => setDraft({ ...draft, prizes: draft.prizes.filter(item => item.id !== prize.id),
+              slotBindings: Object.fromEntries(Object.entries(draft.slotBindings).filter(([, id]) => id !== prize.id)) })}>移除奖品</GlassButton>
           </fieldset>;
         })}
         {activity.game === 'slot' && <SlotBindings pool={draft} onChange={setDraft} />}
         <div className="qr-offline-actions">
-          <button type="button" disabled={draft.prizes.length >= 150} onClick={() => setDraft({ ...draft, prizes: [...draft.prizes, { id: uid(), name: '', kind: 'physical', tier: 'uncommon', quantity: 1 }] })}>添加奖品</button>
-          <button type="button" onClick={() => dialog.current?.close()}>取消</button>
-          <button type="submit">保存奖池</button>
+          <GlassButton type="button" disabled={draft.prizes.length >= 150} onClick={() => setDraft({ ...draft, prizes: [...draft.prizes, { id: uid(), name: '', kind: 'physical', tier: 'uncommon', quantity: 1 }] })}>添加奖品</GlassButton>
+          <GlassButton type="button" onClick={() => dialog.current?.close()}>取消</GlassButton>
+          <GlassButton variant="primary" type="submit">保存奖池</GlassButton>
         </div>
       </form>}
     </dialog>

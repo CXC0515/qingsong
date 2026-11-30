@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { distribution, nextParticipant, remainingPrizes, tiers, type Activity, type Pending, type Pool, type Round } from '../../domain/classroomRewards';
-import { Gashapon, SlotMachine } from './RewardMachines';
+import { Gashapon, SlotMachine, slotAnimationDuration } from './RewardMachines';
 import { SlotArt, SlotIcon, useSlotArtPrefix } from './SlotIcon';
 import './rewardStage.css';
 
@@ -27,7 +27,7 @@ function Wheel({ entries, rotation, spinning }: { entries: Entries; rotation: nu
     <div className="qr-wheel-stand" />
     <div className="qr-wheel-head">
       <svg viewBox="-200 -200 400 400" className="qr-wheel-disc"
-        style={{ transform: 'rotate(' + rotation + 'deg)', transitionDuration: spinning ? '1650ms' : '0ms' }}>
+        style={{ transform: 'rotate(' + rotation + 'deg)', transitionDuration: spinning ? wheelAnimationDuration + 'ms' : '0ms' }}>
         <circle r="199" fill="#e39b50" /><circle r="192" fill="#ffce79" /><circle r="177" fill="#fff8e7" />
         <circle r="171" fill="#f1e6d1" />
         {entries.map((entry, index) => {
@@ -52,11 +52,15 @@ function Wheel({ entries, rotation, spinning }: { entries: Entries; rotation: nu
 }
 
 const stageTitle = { wheel: '课堂奖励转盘', gashapon: '课堂扭蛋机', slot: '课堂奖励老虎机' };
-const animationDuration = { wheel: 1650, gashapon: 2160, slot: 1920 };
+const wheelAnimationDuration = 3100;
+const animationDuration = { wheel: wheelAnimationDuration, gashapon: 2190, slot: slotAnimationDuration };
+const fullTurn = 360;
+const wrapRotation = (angle: number) => (angle % fullTurn + fullTurn) % fullTurn;
 
-export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish, onEnd }: {
+export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish, onEnd, offlineControls }: {
   activity: Activity; pool: Pool; rounds: Round[]; pending: Pending | null; busy: boolean;
   onDraw: () => void; onFinish: (cancel: boolean) => void; onEnd?: () => void;
+  offlineControls?: { roster: ReactNode; pool: ReactNode; records: ReactNode };
 }) {
   const [revealed, setRevealed] = useState(pending?.id);
   const iconPrefix = useSlotArtPrefix();
@@ -69,7 +73,14 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
   const spinning = Boolean(pending && revealed !== pending.id && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const hasDraws = !!student && entries.length > 0;
   const canDraw = !busy && !pending && hasDraws;
-  const rotation = pending ? 1440 - angleFor(entries, pending.prize.id) : 0;
+  const wheelPosition = useRef({ roundId: '', angle: 0 });
+  const previousAngle = wheelPosition.current.angle;
+  const rotation = activity.game === 'wheel' && pending && pending.id !== wheelPosition.current.roundId
+    ? previousAngle + 4 * fullTurn + wrapRotation(-angleFor(entries, pending.prize.id) - previousAngle)
+    : previousAngle;
+  useLayoutEffect(() => {
+    if (activity.game === 'wheel' && pending) wheelPosition.current = { roundId: pending.id, angle: rotation };
+  }, [activity.game, pending, rotation]);
   const channel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
@@ -87,7 +98,8 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
   const publicState = {
     title: activity.name, game: activity.game, entries: entries.map((entry, index) => ({ ...entry, id: String(index), name: '' })),
     rotation, spinning,
-    symbol: spinning ? undefined : publicResult?.slotSymbol,
+    symbol: publicResult?.slotSymbol,
+    hasResult: Boolean(publicResult),
     capsule: !spinning && publicResult ? { prize: { tier: publicResult.prize.tier, name: publicResult.prize.name } } : null,
     result: publicResult && !spinning ? { student: publicStudent?.name ?? '', prize: publicResult.prize.name } : null,
   };
@@ -128,7 +140,7 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
       <h3 className="qr-stage-title">{stageTitle[activity.game]}</h3>
       {activity.game === 'wheel' && <Wheel entries={entries} rotation={rotation} spinning={spinning} />}
       {activity.game === 'gashapon' && <Gashapon result={pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
-      {activity.game === 'slot' && <SlotMachine symbol={spinning ? undefined : pending?.slotSymbol} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
+      {activity.game === 'slot' && <SlotMachine symbol={publicResult?.slotSymbol} hasResult={Boolean(publicResult)} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
       <p className={'qr-result' + (spinning ? ' qr-result-visually-hidden' : '')} aria-live="polite">
         {spinning ? '开奖中…' : pending ? activity.game !== 'gashapon' && pending.prize.name
           : student && !entries.length ? '可抽奖品已用完' : ''}
@@ -152,23 +164,30 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
         <h4>当前学生</h4><strong>{student ? student.name : '轮次已完成'}</strong>
         <p>第 {rounds.length + (student ? 1 : 0)} 轮</p>
       </section>
-      <details className="qr-stage-panel">
-        <summary>参与名单（{activity.participants.length} 人）</summary>
-        <ol>{activity.participants.map(item => <li key={item.id}><span>{item.name}</span><span>{item.number}　{item.drawCount ?? activity.passes} 次</span></li>)}</ol>
-      </details>
-      <details className="qr-stage-panel qr-stage-stock" open>
-        <summary>剩余奖品</summary>
-        {activity.game === 'slot' && <SlotArt prefix={iconPrefix} />}
-        <ol>{remainingPrizes(pool, rounds).map(prize => {
-          const index = entries.findIndex(entry => entry.id === prize.id);
-          const symbol = activity.game === 'slot' ? Object.keys(pool.slotBindings).find(key => pool.slotBindings[key] === prize.id) : undefined;
-          return <li key={prize.id}>
-            <span className="qr-stage-stock-name">{symbol && <SlotIcon prefix={iconPrefix} symbol={symbol} />}
-              {activity.game === 'wheel' && index >= 0 ? (index + 1) + '号 ' : ''}{prize.name}</span>
-            <span>{prize.quantity - (pending?.prize.id === prize.id ? 1 : 0)} 份</span>
-          </li>;
-        })}</ol>
-      </details>
+      <section className="qr-stage-panel qr-stage-roster">
+        <details>
+          <summary>参与名单（{activity.participants.length} 人）</summary>
+          <ol>{activity.participants.map(item => <li key={item.id}><span>{item.name}</span><span>{item.number}　{item.drawCount ?? activity.passes} 次</span></li>)}</ol>
+        </details>
+        {offlineControls?.roster}
+      </section>
+      <section className="qr-stage-panel qr-stage-stock">
+        <details open>
+          <summary>剩余奖品</summary>
+          {activity.game === 'slot' && <SlotArt prefix={iconPrefix} />}
+          <ol>{remainingPrizes(pool, rounds).map(prize => {
+            const index = entries.findIndex(entry => entry.id === prize.id);
+            const symbol = activity.game === 'slot' ? Object.keys(pool.slotBindings).find(key => pool.slotBindings[key] === prize.id) : undefined;
+            return <li key={prize.id}>
+              <span className="qr-stage-stock-name">{symbol && <SlotIcon prefix={iconPrefix} symbol={symbol} />}
+                {activity.game === 'wheel' && index >= 0 ? (index + 1) + '号 ' : ''}{prize.name}</span>
+              <span>{prize.quantity - (pending?.prize.id === prize.id ? 1 : 0)} 份</span>
+            </li>;
+          })}</ol>
+        </details>
+        {offlineControls?.pool}
+      </section>
+      {offlineControls?.records}
       <div className="qr-stage-panel qr-stage-projection-button">
         <button onClick={openProjection}>打开投屏</button>
         {onEnd && hasDraws && !pending && <button disabled={busy} onClick={onEnd}>结束抽奖</button>}
@@ -181,7 +200,7 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
 export function Projection({ id }: { id: string }) {
   const [state, setState] = useState<{
     title: string; game: Activity['game']; entries: Entries; rotation: number; spinning: boolean;
-    result: { student: string; prize: string } | null; symbol?: string; capsule?: { prize: Pick<Pending['prize'], 'tier' | 'name'> } | null;
+    result: { student: string; prize: string } | null; symbol?: string; hasResult: boolean; capsule?: { prize: Pick<Pending['prize'], 'tier' | 'name'> } | null;
   }>();
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -194,7 +213,7 @@ export function Projection({ id }: { id: string }) {
     <h1>{state?.title ?? '等待课堂活动'}</h1>
     {state?.game === 'wheel' && <Wheel entries={state.entries} rotation={state.rotation} spinning={state.spinning} />}
     {state?.game === 'gashapon' && <Gashapon result={state.capsule} spinning={state.spinning} />}
-    {state?.game === 'slot' && <SlotMachine symbol={state.symbol} spinning={state.spinning} />}
+    {state?.game === 'slot' && <SlotMachine symbol={state.symbol} hasResult={state.hasResult} spinning={state.spinning} />}
     <p className={'qr-result' + (state?.game === 'gashapon' ? ' qr-projection-caption' : '')} aria-live="polite">{state?.spinning ? '开奖中…' : state?.result && (state.game === 'gashapon' ? state.result.student : [state.result.student, state.result.prize].join('　'))}</p>
   </main>;
 }
