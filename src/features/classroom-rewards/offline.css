@@ -1,15 +1,21 @@
 :root { font-family:system-ui,sans-serif; color:#222; background:#f9f8fa }
 body { margin:0 }
-.qr-offline { max-width:850px; margin:auto; padding:clamp(12px,3vw,24px) }
+.qr-offline { max-width:1120px; margin:auto; padding:clamp(12px,3vw,24px) }
 .qr-offline h1 { margin:0; font-size:24px; overflow-wrap:anywhere }
 .qr-offline header p { margin:4px 0 12px }
-.qr-offline details { margin-top:8px; background:white; border:.5px solid #d9d5de; border-radius:12px }
 .qr-offline details li { overflow-wrap:anywhere }
-.qr-offline summary { cursor:pointer; min-height:44px; box-sizing:border-box; padding:12px }
 .qr-offline-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
-.qr-offline button,.qr-offline input,.qr-offline select { box-sizing:border-box; min-height:44px; font:inherit }
-.qr-offline button { border:.5px solid #c5b4e3; border-radius:10px; padding:6px 12px; color:#41305f; background:#f4f0fe; cursor:pointer }
-.qr-offline button:disabled { opacity:.5; cursor:not-allowed }
+.qr-offline input,.qr-offline select { box-sizing:border-box; min-height:44px; font:inherit }
+.qr-offline .qs-button-host { display:inline-grid; width:fit-content; border-radius:12px }
+.qr-offline .qs-button-host[data-variant=primary] { --lg-tint:#e3d4ff }
+.qr-offline .qs-button-host button.qs-button {
+  min-height:44px; padding:6px 12px; border:0; border-radius:inherit;
+  background:transparent; color:#41305f; font:inherit; font-weight:650; cursor:pointer;
+}
+.qr-offline .qs-button-host button:disabled { opacity:.5; cursor:not-allowed }
+.qr-offline .qr-stage-panel > .qs-button-host { margin-block:4px }
+.qr-offline .qr-offline-records > p { margin-block-start:6px; font-size:12px }
+.qr-offline dialog .qr-offline-actions { position:sticky; bottom:0; padding:6px 0; background:#fff }
 .qr-offline dialog { max-width:min(650px,calc(100vw - 32px)); max-height:calc(100dvh - 24px); border:.5px solid #c5b4e3; border-radius:16px; box-sizing:border-box }
 .qr-offline dialog::backdrop { background:#30274680 }
 .qr-offline-fields,.qr-offline fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin:8px 0; min-width:0 }
