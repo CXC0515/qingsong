@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { Maximize, Minimize, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { GlassButton } from '../../components/glass/Glass';
 import { candidates, countCalls, currentWeight, pickBatch, restorePicker, type PickerState, type PickerStudent } from './model';
 import { fireworkSound } from './audio';
 import { launchFireworks, type FireworkType } from './fireworks';
 import './picker.css';
+
+const speeds = {
+  fast: { label: '快', duration: 1200 },
+  standard: { label: '标准', duration: 2232 },
+  slow: { label: '慢', duration: 3500 },
+} satisfies Record<PickerState['speed'], { label: string; duration: number }>;
 
 interface Props {
   students: PickerStudent[];
@@ -30,7 +36,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
   const audio = useRef<AudioContext | null>(null);
   const stopFireworks = useRef<(() => void) | undefined>(undefined);
   const drawing = useRef(false);
-  const muted = useRef(!state.sound);
+  const latestState = useRef(state);
   const counts = useMemo(() => countCalls(state.batches), [state.batches]);
   const byId = useMemo(() => new Map(students.map(student => [student.id, student])), [students]);
   const duplicates = useMemo(() => {
@@ -49,6 +55,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
   const highlightedStudent = highlight === undefined ? undefined : byId.get(highlight);
   const locked = Boolean(pending) || downloading;
   function update(next: PickerState) {
+    latestState.current = next;
     setState(next);
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { setNotice('浏览器无法保存进度，本轮仍可在当前页面继续。'); }
@@ -64,14 +71,19 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
     drawing.current = false;
     setPending(null);
     setHighlight(undefined);
-    update({ ...state, sound: !muted.current, batches: [...state.batches, winners.map(student => student.id)].slice(-10000) });
-    const pop = (type?: FireworkType) => { if (!muted.current && audio.current) fireworkSound(audio.current, type); };
+    const latest = latestState.current;
+    update({ ...latest, batches: [...latest.batches, winners.map(student => student.id)].slice(-10000) });
+    if (!latest.fireworks) return;
+    const pop = (type?: FireworkType) => {
+      if (latestState.current.sound && audio.current) fireworkSound(audio.current, type);
+    };
     stopFireworks.current = canvas.current ? launchFireworks(canvas.current, pop) : undefined;
     if (!stopFireworks.current) pop();
   }
   useEffect(() => {
     if (!pending) return;
-    const timeline = Array.from({ length: 16 }, (_, index) => 42 + index * 13);
+    const ratio = speeds[state.speed].duration / speeds.standard.duration;
+    const timeline = Array.from({ length: 16 }, (_, index) => Math.round((42 + index * 13) * ratio));
     let step = 0;
     let timer = 0;
     const ids = new Set(eligible.map(({ student }) => student.id));
@@ -132,7 +144,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
   function draw() {
     if (drawing.current || downloading || !eligible.length) return;
     drawing.current = true;
-    if (state.sound) void enableAudio();
+    if (state.sound && state.fireworks) void enableAudio();
     stopFireworks.current?.();
     setNotice('');
     const winners = pickBatch(eligible, state.count);
@@ -184,33 +196,44 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
       <div className="cnp-stage-top">
         <span>{className}</span>
         <div className="cnp-actions">
+          <select className="cnp-speed" aria-label="点名速度" value={state.speed} onChange={event => {
+            update({ ...state, speed: event.currentTarget.value as PickerState['speed'] });
+          }}>
+            {Object.entries(speeds).map(([value, speed]) => <option key={value} value={value}>速度：{speed.label}</option>)}
+          </select>
+          <GlassButton aria-label="烟花特效" aria-pressed={state.fireworks} onClick={() => {
+            if (state.fireworks) stopFireworks.current?.();
+            else if (state.sound) void enableAudio();
+            update({ ...state, fireworks: !state.fireworks });
+          }}><Sparkles size={16} aria-hidden />{state.fireworks ? '烟花开' : '烟花关'}</GlassButton>
           <GlassButton aria-label={state.sound ? '静音' : '开启音效'} onClick={() => {
-            muted.current = state.sound;
             if (!state.sound) void enableAudio();
             update({ ...state, sound: !state.sound });
           }}>{state.sound ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}</GlassButton>
           <GlassButton onClick={() => void fullscreen()}>{full ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}{full ? '退出全屏' : '投屏全屏'}</GlassButton>
         </div>
       </div>
-      <div className="cnp-result" data-many={!pending && current.length > 1 || undefined} data-drawing={Boolean(pending) || undefined} aria-hidden="true">
-        {pending ? <span>{highlightedStudent ? display(highlightedStudent) : '正在点名'}</span> : current.length
-          ? current.map(student => <span key={student.id}>{display(student)}</span>)
-          : <span className="cnp-neutral-result">准备点名</span>}
-      </div>
-      <div className="cnp-announcement" aria-live="polite" aria-atomic="true">
-        {!pending && (current.length ? current.map(display).join('、') : '准备点名')}
-      </div>
-      <div className="cnp-stage-actions">
-        <GlassButton variant="primary" disabled={!pending && (!eligible.length || downloading)} onClick={() => pending ? reveal(pending) : draw()}>
-          {pending ? '直接揭晓' : '开始点名'}
-        </GlassButton>
-        <span>{eligible.length} 人可点</span>
-      </div>
-      <div ref={wall} className="cnp-wall" aria-label="姓名墙">
-        {students.filter(student => !excluded.has(student.id)).map(student => {
-          const isLit = pending ? highlight === student.id : current.some(item => item.id === student.id);
-          return <span key={student.id} data-student-id={student.id} data-lit={isLit || undefined}>{display(student)}</span>;
-        })}
+      <div className="cnp-stage-body">
+        <div className="cnp-result" data-many={!pending && current.length > 1 || undefined} data-drawing={Boolean(pending) || undefined} aria-hidden="true">
+          {pending ? <span>{highlightedStudent ? display(highlightedStudent) : '正在点名'}</span> : current.length
+            ? current.map(student => <span key={student.id}>{display(student)}</span>)
+            : <span className="cnp-neutral-result">准备点名</span>}
+        </div>
+        <div className="cnp-announcement" aria-live="polite" aria-atomic="true">
+          {!pending && (current.length ? current.map(display).join('、') : '准备点名')}
+        </div>
+        <div className="cnp-stage-actions">
+          <GlassButton variant="primary" disabled={!pending && (!eligible.length || downloading)} onClick={() => pending ? reveal(pending) : draw()}>
+            {pending ? '直接揭晓' : '开始点名'}
+          </GlassButton>
+          <span>{eligible.length} 人可点</span>
+        </div>
+        <div ref={wall} className="cnp-wall" aria-label="姓名墙">
+          {students.filter(student => !excluded.has(student.id)).map(student => {
+            const isLit = pending ? highlight === student.id : current.some(item => item.id === student.id);
+            return <span key={student.id} data-student-id={student.id} data-lit={isLit || undefined}>{display(student)}</span>;
+          })}
+        </div>
       </div>
       {!eligible.length && <p className="cnp-hint">本轮暂无可点学生。请调整名单或权重，或开始新一轮。</p>}
       {notice && <p className="cnp-hint" role="status">{notice}</p>}
