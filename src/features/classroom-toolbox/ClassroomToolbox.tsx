@@ -1,13 +1,15 @@
-import { ChevronRight, ClipboardCheck, Trophy } from 'lucide-react';
+import { ChevronRight, ClipboardCheck, Trophy, UsersRound } from 'lucide-react';
 import { GlassButton } from '../../components/glass/Glass';
 
-export default function ClassroomToolbox({ onOpenTasks, onOpenRewards }: {
+export default function ClassroomToolbox({ onOpenTasks, onOpenRewards, onOpenNamePicker }: {
   onOpenTasks: () => void;
   onOpenRewards: () => void;
+  onOpenNamePicker: () => void;
 }) {
   const tools = [
     { label: '课堂任务', icon: ClipboardCheck, open: onOpenTasks },
     { label: '课堂抽奖', icon: Trophy, open: onOpenRewards },
+    { label: '随机点名', icon: UsersRound, open: onOpenNamePicker },
   ];
   return <section className="space-y-4 p-4 sm:p-6" aria-labelledby="classroom-toolbox-title">
     <h1 id="classroom-toolbox-title" className="text-xl font-bold">课堂工具箱</h1>
