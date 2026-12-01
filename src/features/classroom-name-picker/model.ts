@@ -10,6 +10,8 @@ export const pickerStateSchema = z.object({
   count: z.number().int().min(1).max(20),
   repeat: z.boolean(),
   sound: z.boolean(),
+  speed: z.enum(['fast', 'standard', 'slow']).default('standard'),
+  fireworks: z.boolean().default(true),
   batches: z.array(z.array(id).min(1).max(20)).max(10000),
 });
 export const pickerKitSchema = z.object({
@@ -26,7 +28,7 @@ export type PickerStudent = PickerKit['students'][number];
 
 export const initialPickerState = (): PickerState => ({
   excluded: [], weights: { fresh: 2, seen: 1 }, overrides: {},
-  count: 1, repeat: true, sound: true, batches: [],
+  count: 1, repeat: true, sound: true, speed: 'standard', fireworks: true, batches: [],
 });
 
 export function countCalls(batches: string[][]) {

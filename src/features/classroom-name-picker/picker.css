@@ -12,11 +12,24 @@
 .cnp-stage:fullscreen {
   display:flex; flex-direction:column; border:0; border-radius:0; padding:clamp(16px,4vw,56px);
 }
-.cnp-stage:fullscreen > :not(.cnp-wall) { flex-shrink:0 }
-.cnp-stage:fullscreen .cnp-wall { flex:1; max-height:none; min-height:72px }
+.cnp-stage-body { display:grid; gap:inherit; min-width:0 }
+.cnp-stage:fullscreen { box-sizing:border-box; inline-size:100%; block-size:100%; margin:0 }
+.cnp-stage:fullscreen > :not(.cnp-stage-body) { flex-shrink:0 }
+.cnp-stage:fullscreen .cnp-stage-body {
+  display:flex; flex:1; flex-direction:column; justify-content:safe center; min-height:0;
+}
+.cnp-stage:fullscreen .cnp-stage-body > :not(.cnp-wall) { flex-shrink:0 }
+.cnp-stage:fullscreen .cnp-wall { max-height:none; min-height:56px; flex:0 1 auto }
+
 .cnp-fireworks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1 }
 .cnp-stage-top,.cnp-stage-actions,.cnp-result { position:relative; z-index:2 }
 .cnp-stage-top { font-weight:650 }
+.cnp-stage-top > span { min-width:0; overflow-wrap:anywhere }
+.cnp-speed {
+  min-height:44px; max-width:100%; box-sizing:border-box; padding-inline:8px;
+  border:.5px solid var(--border-color,#b8e0d2); border-radius:12px;
+  background:var(--bg-card,#f4fbf7); color:inherit; font:inherit; font-size:16px;
+}
 .cnp-result {
   display:flex; justify-content:center; align-items:center; align-content:center; flex-wrap:wrap; gap:4px 20px;
   text-align:center; min-height:clamp(84px,20dvh,190px);
@@ -28,6 +41,11 @@
 .cnp-result > span { max-width:100%; text-shadow:0 1px 6px #f4fbf7,0 0 16px #f4fbf7 }
 .cnp-neutral-result { font-size:clamp(20px,4vw,34px); color:#2e6a67 }
 .cnp-stage-actions { justify-content:center; font-size:14px }
+.cnp-stage:fullscreen .cnp-stage-actions {
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+}
+.cnp-stage:fullscreen .cnp-stage-actions > :first-child { grid-column:2 }
+.cnp-stage:fullscreen .cnp-stage-actions > span { grid-column:3 }
 .cnp-wall { display:flex; justify-content:center; flex-wrap:wrap; align-content:start; gap:8px; max-height:clamp(104px,29dvh,320px); overflow:auto; padding:5px }
 .cnp-wall > span {
   border:.5px solid #b8e0d2; border-radius:9px; background:#effbf6; padding:6px 13px;
@@ -66,8 +84,8 @@
 .cnp-offline { margin:0; background:#f4fbf7; font:16px/1.5 system-ui,'PingFang SC',sans-serif }
 .cnp-offline .cnp { max-width:1140px; margin:auto; padding:clamp(10px,3vw,28px) }
 .cnp-offline .qs-button-host { display:inline-grid; width:fit-content; border-radius:12px }
-.cnp-offline .qs-button { background:transparent; color:inherit; border:0; min-height:44px; font:inherit; font-size:14px;
-  display:inline-flex; align-items:center; gap:6px; padding:6px 12px; cursor:pointer; border-radius:inherit }
+.cnp-offline .qs-button { background:transparent; color:inherit; border:0; min-width:44px; min-height:44px; font:inherit; font-size:14px;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:6px 12px; cursor:pointer; border-radius:inherit }
 .cnp-offline .qs-button:disabled { opacity:.5; cursor:default }
 .cnp-offline .cnp-dialog h2 { line-height:1.3 }
 @media (max-height:480px) {
