@@ -3,7 +3,10 @@ type Particle = {
   life: number; born: number; color: string; size: number; phase: number; trail: number;
 };
 
-export function launchFireworks(canvas: HTMLCanvasElement, pop: () => void) {
+const types = ['peony', 'ring', 'double', 'willow', 'palm', 'chrysanthemum'] as const;
+export type FireworkType = typeof types[number];
+
+export function launchFireworks(canvas: HTMLCanvasElement, pop: (type: FireworkType) => void) {
  let fireworksFrame = 0;
  const context = canvas.getContext('2d');
  if (!context) return;
@@ -19,13 +22,12 @@ export function launchFireworks(canvas: HTMLCanvasElement, pop: () => void) {
  context!.setTransform(ratio, 0, 0, ratio, 0, 0);
  canvas.dataset.active = 'true';
  const colors = ['#e5484d', '#30a46c', '#3e63dd', '#ab4aba', '#f76b15', '#d6409f'];
- const types = ['peony', 'ring', 'double', 'willow', 'palm', 'chrysanthemum'];
  const offset = Math.floor(Math.random() * types.length), particles: Particle[] = [], sprites = new Map<string, HTMLCanvasElement>();
  const radius = Math.min(width * .25, height * .38, 340), started = performance.now();
  const shells = Array.from({ length:7 }, (_, index) => ({
   x:width * (.12 + (index % 4) * .25 + Math.random() * .06),
-  y:height * (.2 + Math.random() * .38), launch:index * 135,
-  flight:420 + Math.random() * 200, exploded:false,
+  y:height * (.2 + Math.random() * .38), launch:index * 170,
+  flight:460 + Math.random() * 75, exploded:false,
   type:types[(index + offset) % types.length], color:colors[index % colors.length]
  }));
  function sprite(color: string) {
@@ -38,7 +40,7 @@ export function launchFireworks(canvas: HTMLCanvasElement, pop: () => void) {
  }
  function explode(shell: typeof shells[number], now: number) {
   shell.exploded = true;
-  if (!shells.slice(0, 3).every(item => item.exploded)) pop();
+  pop(shell.type);
   const count = shell.type === 'palm' ? 100 : 160;
   for (let index = 0; index < count; index++) {
    let angle = index / count * Math.PI * 2 + (Math.random() - .5) * .035, reach = radius * Math.sqrt(Math.random());

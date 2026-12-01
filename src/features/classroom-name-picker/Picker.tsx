@@ -3,7 +3,7 @@ import { Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { GlassButton } from '../../components/glass/Glass';
 import { candidates, countCalls, currentWeight, pickBatch, restorePicker, type PickerState, type PickerStudent } from './model';
 import { fireworkSound } from './audio';
-import { launchFireworks } from './fireworks';
+import { launchFireworks, type FireworkType } from './fireworks';
 import './picker.css';
 
 interface Props {
@@ -46,6 +46,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
     const student = byId.get(id);
     return student ? [student] : [];
   });
+  const highlightedStudent = highlight === undefined ? undefined : byId.get(highlight);
   const locked = Boolean(pending) || downloading;
   function update(next: PickerState) {
     setState(next);
@@ -64,7 +65,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
     setPending(null);
     setHighlight(undefined);
     update({ ...state, sound: !muted.current, batches: [...state.batches, winners.map(student => student.id)].slice(-10000) });
-    const pop = () => { if (!muted.current && audio.current) fireworkSound(audio.current); };
+    const pop = (type?: FireworkType) => { if (!muted.current && audio.current) fireworkSound(audio.current, type); };
     stopFireworks.current = canvas.current ? launchFireworks(canvas.current, pop) : undefined;
     if (!stopFireworks.current) pop();
   }
@@ -73,12 +74,30 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
     const timeline = Array.from({ length: 16 }, (_, index) => 42 + index * 13);
     let step = 0;
     let timer = 0;
-    let previous = -1;
+    const ids = new Set(eligible.map(({ student }) => student.id));
+    const strip = wall.current;
+    const tags = Array.from(strip?.querySelectorAll<HTMLElement>('[data-student-id]') ?? [])
+      .filter(tag => ids.has(tag.dataset.studentId!));
+    function visibleIds() {
+      if (!strip) return [];
+      const top = strip.getBoundingClientRect().top + strip.clientTop;
+      const bottom = top + strip.clientHeight;
+      return tags.filter(tag => {
+        const rect = tag.getBoundingClientRect();
+        return rect.top >= top && rect.bottom <= bottom;
+      }).map(tag => tag.dataset.studentId!);
+    }
+    if (strip && tags.length && !visibleIds().length) {
+      // Bring one eligible name into view before the animation if the visible rows have none.
+      strip.scrollTop += tags[0].getBoundingClientRect().top - strip.getBoundingClientRect().top - strip.clientTop;
+    }
+    let previous: string | undefined;
     const run = () => {
       if (step === timeline.length) { reveal(pending); return; }
-      const target = Math.floor(Math.random() * eligible.length);
-      previous = target === previous ? (target + 1) % eligible.length : target;
-      setHighlight(step === timeline.length - 1 ? pending[0].id : eligible[previous].student.id);
+      const visible = visibleIds();
+      const next = visible.filter(id => id !== previous);
+      previous = next.length ? next[Math.floor(Math.random() * next.length)] : visible[0];
+      setHighlight(previous);
       timer = window.setTimeout(run, timeline[step++]);
     };
     run();
@@ -98,13 +117,17 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
 
   useEffect(() => {
     const strip = wall.current;
-    const lit = strip?.querySelector<HTMLElement>('[data-lit]');
-    if (!strip || !lit) return;
-    const top = lit.getBoundingClientRect().top - strip.getBoundingClientRect().top + strip.scrollTop;
-    if (top < strip.scrollTop || top + lit.offsetHeight > strip.scrollTop + strip.clientHeight) {
-      strip.scrollTop = top - (strip.clientHeight - lit.offsetHeight) / 2;
+    if (!strip || !state.batches.length) return;
+    const resultId = state.batches.at(-1)?.[0];
+    const tag = Array.from(strip.querySelectorAll<HTMLElement>('[data-lit]'))
+      .find(item => item.dataset.studentId === resultId);
+    if (!tag) return;
+    const rect = tag.getBoundingClientRect();
+    const top = rect.top - strip.getBoundingClientRect().top - strip.clientTop;
+    if (top < 0 || top + rect.height > strip.clientHeight) {
+      strip.scrollTop += top - (strip.clientHeight - rect.height) / 2;
     }
-  }, [highlight, state.batches]);
+  }, [state.batches]);
 
   function draw() {
     if (drawing.current || downloading || !eligible.length) return;
@@ -169,10 +192,13 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
           <GlassButton onClick={() => void fullscreen()}>{full ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}{full ? '退出全屏' : '投屏全屏'}</GlassButton>
         </div>
       </div>
-      <div className="cnp-result" data-many={current.length > 1 || undefined} aria-live="polite" aria-atomic="true">
-        {pending ? <span className="cnp-neutral-result">正在点名</span> : current.length
+      <div className="cnp-result" data-many={!pending && current.length > 1 || undefined} data-drawing={Boolean(pending) || undefined} aria-hidden="true">
+        {pending ? <span>{highlightedStudent ? display(highlightedStudent) : '正在点名'}</span> : current.length
           ? current.map(student => <span key={student.id}>{display(student)}</span>)
           : <span className="cnp-neutral-result">准备点名</span>}
+      </div>
+      <div className="cnp-announcement" aria-live="polite" aria-atomic="true">
+        {!pending && (current.length ? current.map(display).join('、') : '准备点名')}
       </div>
       <div className="cnp-stage-actions">
         <GlassButton variant="primary" disabled={!pending && (!eligible.length || downloading)} onClick={() => pending ? reveal(pending) : draw()}>
@@ -183,7 +209,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
       <div ref={wall} className="cnp-wall" aria-label="姓名墙">
         {students.filter(student => !excluded.has(student.id)).map(student => {
           const isLit = pending ? highlight === student.id : current.some(item => item.id === student.id);
-          return <span key={student.id} data-lit={isLit || undefined}>{display(student)}</span>;
+          return <span key={student.id} data-student-id={student.id} data-lit={isLit || undefined}>{display(student)}</span>;
         })}
       </div>
       {!eligible.length && <p className="cnp-hint">本轮暂无可点学生。请调整名单或权重，或开始新一轮。</p>}
