@@ -39,6 +39,7 @@ import Workbench from './features/workbench/Workbench';
 import {assistantSourceRoute} from './domain/assistantSourceRoute';
 import ClassroomTasksWorkspace from './features/classroom-tasks/ClassroomTasksWorkspace';
 import ClassroomRewards from './features/classroom-rewards/ClassroomRewards';
+import ClassroomNamePicker from './features/classroom-name-picker/ClassroomNamePicker';
 import ClassroomToolbox from './features/classroom-toolbox/ClassroomToolbox';
 import VirtualClassroom from './features/classroom/VirtualClassroom';
 import ClassManagement from './features/classes/ClassManagement';
@@ -132,6 +133,7 @@ export default function App() {
   useEffect(() => { if (activePage === 'workbench') setWorkbenchVisited(true); }, [activePage]);
   const [lessonRoute,setLessonRoute]=useState<LessonRoute|null>(()=>readLessonRoute(authState.user.id));
   const [classroomHeaderTarget,setClassroomHeaderTarget]=useState<HTMLDivElement|null>(null);
+  const [namePickerOpen, setNamePickerOpen] = useState(false);
   const [rewardTool, setRewardTool] = useState<{ activityId?: string } | null>(null);
   const [classroomTaskId, setClassroomTaskId] = useState<string | undefined>(() => readTaskRoute()?.taskId);
   const [classroomTaskStudentId, setClassroomTaskStudentId] = useState<string | undefined>();
@@ -789,7 +791,7 @@ export default function App() {
       onOpenAssistant={() => {setWorkbenchVisited(true);setAssistantOpen(true);}}
       onSelectClass={selectRecordingClass}
       onSelectPage={page => {
-        if (setActivePage(page) && page === 'classroom-rewards') setRewardTool(null);
+        if (setActivePage(page) && page === 'classroom-rewards') { setRewardTool(null); setNamePickerOpen(false); }
       }}
       onSelectScheduleSection={setScheduleSection}
       onOpenScheduleTools={() => setScheduleToolsRequest((request) => request + 1)}
@@ -799,8 +801,12 @@ export default function App() {
           {activePage === 'classroom-rewards' && (rewardTool
             ? <ClassroomRewards key={rewardTool.activityId ?? 'new-draw'} classes={classes} students={students}
               initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardTool.activityId}
-              onBackToToolbox={() => setRewardTool(null)} />
-            : <ClassroomToolbox onOpenTasks={() => openClassroomTask()} onOpenRewards={() => setRewardTool({})} />)}
+              onBackToToolbox={() => { setRewardTool(null); setNamePickerOpen(false); }} />
+            : namePickerOpen
+            ? <ClassroomNamePicker classes={classes} students={students} initialClassId={selectedClassId}
+                identityKey={authState.user.id} onBack={() => setNamePickerOpen(false)} />
+            : <ClassroomToolbox onOpenTasks={() => openClassroomTask()} onOpenRewards={() => setRewardTool({})}
+                onOpenNamePicker={() => setNamePickerOpen(true)} />)}
           {activePage === 'classroom-tasks' && (
             <ClassroomTasksWorkspace
               students={students}

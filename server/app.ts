@@ -27,6 +27,7 @@ import gradingTasksRouter from './routes/gradingTasks';
 import rosterRouter from './routes/roster';
 import classroomRouter from './routes/classroom';
 import { rewardImportLimitBytes } from '../src/domain/classroomRewards';
+import classroomNamePickerRouter from './routes/classroomNamePicker';
 import classroomRewardsRouter from './routes/classroomRewards';
 import classroomTasksRouter from './routes/classroomTasks';
 import gradingTaskManagementRouter from './routes/gradingTaskManagement';
@@ -147,6 +148,7 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   app.use('/api', classroomRouter);
   app.use('/api', classroomTasksRouter);
   app.use('/api', classroomRewardsRouter);
+  app.use('/api', classroomNamePickerRouter);
   app.use('/api', classroomBehaviorRouter);
   app.use('/api', gradingTaskManagementRouter);
   app.use('/api/grading-tasks', gradingTasksRouter);

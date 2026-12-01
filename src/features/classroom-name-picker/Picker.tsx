@@ -1,0 +1,259 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { GlassButton } from '../../components/glass/Glass';
+import { candidates, countCalls, currentWeight, pickBatch, restorePicker, type PickerState, type PickerStudent } from './model';
+import { fireworkSound } from './audio';
+import { launchFireworks } from './fireworks';
+import './picker.css';
+
+interface Props {
+  students: PickerStudent[];
+  className: string;
+  storageKey: string;
+  initial: PickerState;
+  onDownload?: (state: PickerState) => Promise<void>;
+}
+
+export function Picker({ students, className, storageKey, initial, onDownload }: Props) {
+  const [state, setState] = useState(() => restorePicker(storageKey, initial));
+  const [pending, setPending] = useState<PickerStudent[] | null>(null);
+  const [highlight, setHighlight] = useState<string>();
+  const [notice, setNotice] = useState('');
+  const [full, setFull] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const stage = useRef<HTMLElement>(null);
+  const wall = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const resetDialog = useRef<HTMLDialogElement>(null);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const settingsForm = useRef<HTMLFormElement>(null);
+  const audio = useRef<AudioContext | null>(null);
+  const stopFireworks = useRef<(() => void) | undefined>(undefined);
+  const drawing = useRef(false);
+  const muted = useRef(!state.sound);
+  const counts = useMemo(() => countCalls(state.batches), [state.batches]);
+  const byId = useMemo(() => new Map(students.map(student => [student.id, student])), [students]);
+  const duplicates = useMemo(() => {
+    const names = new Map<string, number>();
+    for (const student of students) names.set(student.name, (names.get(student.name) ?? 0) + 1);
+    return names;
+  }, [students]);
+  const display = (student: PickerStudent) => (duplicates.get(student.name) ?? 0) > 1
+    ? student.name + '（' + (student.studentNo || String(students.indexOf(student) + 1) + '号') + '）' : student.name;
+  const eligible = candidates(students, state, counts);
+  const excluded = new Set(state.excluded);
+  const current = (state.batches.at(-1) ?? []).flatMap(id => {
+    const student = byId.get(id);
+    return student ? [student] : [];
+  });
+  const locked = Boolean(pending) || downloading;
+  function update(next: PickerState) {
+    setState(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setNotice('浏览器无法保存进度，本轮仍可在当前页面继续。'); }
+  }
+  function enableAudio() {
+    try {
+      const context = audio.current ??= new AudioContext();
+      return context.resume().then(() => context, () => null);
+    } catch { return Promise.resolve(null); }
+  }
+  function reveal(winners: PickerStudent[]) {
+    if (!drawing.current) return;
+    drawing.current = false;
+    setPending(null);
+    setHighlight(undefined);
+    update({ ...state, sound: !muted.current, batches: [...state.batches, winners.map(student => student.id)].slice(-10000) });
+    const pop = () => { if (!muted.current && audio.current) fireworkSound(audio.current); };
+    stopFireworks.current = canvas.current ? launchFireworks(canvas.current, pop) : undefined;
+    if (!stopFireworks.current) pop();
+  }
+  useEffect(() => {
+    if (!pending) return;
+    const timeline = Array.from({ length: 16 }, (_, index) => 42 + index * 13);
+    let step = 0;
+    let timer = 0;
+    let previous = -1;
+    const run = () => {
+      if (step === timeline.length) { reveal(pending); return; }
+      const target = Math.floor(Math.random() * eligible.length);
+      previous = target === previous ? (target + 1) % eligible.length : target;
+      setHighlight(step === timeline.length - 1 ? pending[0].id : eligible[previous].student.id);
+      timer = window.setTimeout(run, timeline[step++]);
+    };
+    run();
+    return () => window.clearTimeout(timer);
+    // A draw locks its candidates and settings until the result is revealed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === stage.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      stopFireworks.current?.();
+      if (audio.current) void audio.current.close().catch(() => undefined);
+    };
+  }, []);
+
+  useEffect(() => {
+    const strip = wall.current;
+    const lit = strip?.querySelector<HTMLElement>('[data-lit]');
+    if (!strip || !lit) return;
+    const top = lit.getBoundingClientRect().top - strip.getBoundingClientRect().top + strip.scrollTop;
+    if (top < strip.scrollTop || top + lit.offsetHeight > strip.scrollTop + strip.clientHeight) {
+      strip.scrollTop = top - (strip.clientHeight - lit.offsetHeight) / 2;
+    }
+  }, [highlight, state.batches]);
+
+  function draw() {
+    if (drawing.current || downloading || !eligible.length) return;
+    drawing.current = true;
+    if (state.sound) void enableAudio();
+    stopFireworks.current?.();
+    setNotice('');
+    const winners = pickBatch(eligible, state.count);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      reveal(winners);
+    } else {
+      setPending(winners);
+    }
+  }
+  async function fullscreen() {
+    setNotice('');
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await stage.current?.requestFullscreen();
+    } catch { setNotice('浏览器未允许投屏全屏，可使用浏览器的全屏功能。'); }
+  }
+  async function download() {
+    if (!onDownload || drawing.current) return;
+    setDownloading(true);
+    setNotice('');
+    try { await onDownload(state); }
+    catch { setNotice('离线 HTML 下载失败，本轮配置仍保留。请稍后重试。'); }
+    finally { setDownloading(false); }
+  }
+
+  function saveSettings(form: HTMLFormElement) {
+    const fields = new FormData(form);
+    const optionalWeight = (key: string) => {
+      const value = fields.get(key);
+      return value === '' || value === null ? undefined : Number(value);
+    };
+    const overrides = students.flatMap(student => {
+      const fresh = optionalWeight('fresh:' + student.id);
+      const seen = optionalWeight('seen:' + student.id);
+      return fresh === undefined && seen === undefined ? [] : [[student.id, { fresh, seen }] as const];
+    });
+    update({
+      ...state, excluded: students.filter(student => !fields.has('include:' + student.id)).map(student => student.id),
+      weights: { fresh: Number(fields.get('fresh')), seen: Number(fields.get('seen')) },
+      overrides: Object.fromEntries(overrides),
+      count: Number(fields.get('count')), repeat: fields.has('repeat'),
+    });
+    settingsDialog.current?.close();
+  }
+
+  return <div className="cnp">
+    <section ref={stage} className="cnp-stage" aria-label="点名舞台">
+      <canvas ref={canvas} className="cnp-fireworks" aria-hidden="true" />
+      <div className="cnp-stage-top">
+        <span>{className}</span>
+        <div className="cnp-actions">
+          <GlassButton aria-label={state.sound ? '静音' : '开启音效'} onClick={() => {
+            muted.current = state.sound;
+            if (!state.sound) void enableAudio();
+            update({ ...state, sound: !state.sound });
+          }}>{state.sound ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}</GlassButton>
+          <GlassButton onClick={() => void fullscreen()}>{full ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}{full ? '退出全屏' : '投屏全屏'}</GlassButton>
+        </div>
+      </div>
+      <div className="cnp-result" data-many={current.length > 1 || undefined} aria-live="polite" aria-atomic="true">
+        {pending ? <span className="cnp-neutral-result">正在点名</span> : current.length
+          ? current.map(student => <span key={student.id}>{display(student)}</span>)
+          : <span className="cnp-neutral-result">准备点名</span>}
+      </div>
+      <div className="cnp-stage-actions">
+        <GlassButton variant="primary" disabled={!pending && (!eligible.length || downloading)} onClick={() => pending ? reveal(pending) : draw()}>
+          {pending ? '直接揭晓' : '开始点名'}
+        </GlassButton>
+        <span>{eligible.length} 人可点</span>
+      </div>
+      <div ref={wall} className="cnp-wall" aria-label="姓名墙">
+        {students.filter(student => !excluded.has(student.id)).map(student => {
+          const isLit = pending ? highlight === student.id : current.some(item => item.id === student.id);
+          return <span key={student.id} data-lit={isLit || undefined}>{display(student)}</span>;
+        })}
+      </div>
+      {!eligible.length && <p className="cnp-hint">本轮暂无可点学生。请调整名单或权重，或开始新一轮。</p>}
+      {notice && <p className="cnp-hint" role="status">{notice}</p>}
+    </section>
+
+    <div className="cnp-actions">
+      <GlassButton disabled={locked} onClick={() => { settingsForm.current?.reset(); settingsDialog.current?.showModal(); }}>参与名单与权重</GlassButton>
+      <GlassButton disabled={locked || !state.batches.length} onClick={() => resetDialog.current?.showModal()}>开始新一轮</GlassButton>
+      {onDownload && <GlassButton disabled={locked} onClick={() => void download()}>{downloading ? '正在准备 HTML' : '下载离线 HTML'}</GlassButton>}
+    </div>
+    <details className="cnp-history">
+      <summary>本轮记录（{state.batches.reduce((total, batch) => total + batch.length, 0)} 人次）</summary>
+      <ol reversed>{state.batches.slice().reverse().map((batch, index) =>
+        <li key={state.batches.length - index}>{batch.map(id => {
+          const student = byId.get(id);
+          return student ? display(student) : '已离开名单的学生';
+        }).join('、')}</li>)}</ol>
+    </details>
+
+    <dialog ref={resetDialog} className="cnp-dialog" aria-label="开始新一轮">
+      <h2>开始新一轮？</h2>
+      <p>清空本轮点名记录和次数，保留名单与权重设置。</p>
+      <div className="cnp-dialog-actions">
+        <GlassButton onClick={() => resetDialog.current?.close()}>取消</GlassButton>
+        <GlassButton variant="primary" onClick={() => {
+          stopFireworks.current?.();
+          setNotice('');
+          update({ ...state, batches: [] });
+          resetDialog.current?.close();
+        }}>确认开始新一轮</GlassButton>
+      </div>
+    </dialog>
+    <dialog ref={settingsDialog} className="cnp-dialog cnp-settings" aria-label="参与名单与权重">
+      <form ref={settingsForm} key={JSON.stringify([state.excluded, state.weights, state.overrides, state.count, state.repeat])} onSubmit={event => {
+        event.preventDefault();
+        saveSettings(event.currentTarget);
+      }}>
+        <h2>参与名单与权重</h2>
+        <div className="cnp-settings-fields">
+          <label>每次点几人<input name="count" type="number" min={1} max={20} required defaultValue={state.count} /></label>
+          <label>未点到权重<input name="fresh" type="number" min={0} max={100} required defaultValue={state.weights.fresh} /></label>
+          <label>已点到权重<input name="seen" type="number" min={0} max={100} required defaultValue={state.weights.seen} /></label>
+        </div>
+        <div className="cnp-actions">
+          <label className="cnp-check"><input name="repeat" type="checkbox" defaultChecked={state.repeat} /> 本轮允许重复</label>
+          <GlassButton onClick={() => void enableAudio().then(context => {
+            if (context) fireworkSound(context);
+            else setNotice('浏览器未能播放音效，请检查音频权限。');
+          })}>试听烟花</GlassButton>
+        </div>
+        <p className="cnp-hint">权重填 0 暂停抽取，个人权重留空沿用默认值。</p>
+        <div className="cnp-roster">
+          {students.map(student => {
+            const custom = Object.hasOwn(state.overrides, student.id) ? state.overrides[student.id] : undefined;
+            const calls = counts.get(student.id) ?? 0;
+            const weight = excluded.has(student.id) || (!state.repeat && calls > 0) ? 0 : currentWeight(state, student.id, calls > 0);
+            return <div key={student.id} className="cnp-roster-row">
+              <label className="cnp-check"><input name={'include:' + student.id} type="checkbox" defaultChecked={!excluded.has(student.id)} /> <span>{display(student)}</span></label>
+              <span className="cnp-current-weight">当前权重 {weight}　已点 {calls} 次</span>
+              <label>未点到<input aria-label={display(student) + ' 未点到权重'} name={'fresh:' + student.id} type="number" min={0} max={100} placeholder="默认" defaultValue={custom?.fresh} /></label>
+              <label>已点到<input aria-label={display(student) + ' 已点到权重'} name={'seen:' + student.id} type="number" min={0} max={100} placeholder="默认" defaultValue={custom?.seen} /></label>
+            </div>;
+          })}
+        </div>
+        <div className="cnp-dialog-actions">
+          <GlassButton onClick={() => settingsDialog.current?.close()}>取消</GlassButton>
+          <GlassButton variant="primary" type="submit">保存设置</GlassButton>
+        </div>
+      </form>
+    </dialog>
+  </div>;
+}
