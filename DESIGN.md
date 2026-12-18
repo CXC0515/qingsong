@@ -7,7 +7,7 @@
 
 让教师知道当前班级与课次，选项目、找学生、直接记录并可纠正。保留现有功能、图标、权限、事件记录与错误恢复；统一 UI 不等于重新设计全部流程。
 
-本文件是全站视觉与共享组件的唯一入口。响应式任务契约继续见 [docs/design.md](docs/design.md)，详细决策与原型历史见 [UI 改造方案](docs/QINGSONG_UI_REDESIGN.md)，当前交付状态见 [交接文档](docs/PROJECT_HANDOFF.md)。后续页面必须复用共用材质，不再各配一套阴影和按钮。
+全局界面规范统一见[设计系统](docs/DESIGN_SYSTEM.md)。本文件保留已确认的视觉材质、共享组件实现与历史设计决策。响应式任务契约继续见 [docs/design.md](docs/design.md)，详细决策与原型历史见 [UI 改造方案](docs/QINGSONG_UI_REDESIGN.md)，当前交付状态见 [交接文档](docs/PROJECT_HANDOFF.md)。后续页面必须复用共用材质，不再各配一套阴影和按钮。
 
 ## 确认的材质
 
