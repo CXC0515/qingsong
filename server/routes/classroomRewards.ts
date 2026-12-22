@@ -1,3 +1,4 @@
+import {saveGift} from '../services/growth/inventory'; import {GrowthError} from '../services/growth/ledger';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { renderClassroomRewardsHtml } from '../services/classroom/classroomRewardsHtml';
@@ -10,6 +11,7 @@ const base = '/classroom-rewards';
 const read = (run: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
   try { res.json(run(req, res)); }
   catch (error) {
+    if(error instanceof GrowthError){res.status(409).json({message:error.message+'。本次未保存。'});return;}
     if (error instanceof RewardError) { res.status(error.status).json({ message: error.message }); return; }
     if (error instanceof z.ZodError) {
       res.status(422).json({ message: '输入或文件格式无效，本次未保存。请检查配置或重新选择青松导出的记录。' });
@@ -26,7 +28,7 @@ router.post(base + '/packages', read(req => savePackage(z.object({
 router.get(base + '/catalogue', read(() => rewardStore.catalogue()));
 router.post(base + '/catalogue', read(req => {
   const prize = catalogueSchema.parse(req.body);
-  rewardStore.saveCatalogue(prize);
+  rewardStore.transaction(()=>saveGift(prize));
   return prize;
 }));
 router.get(base + '/activities', read(req => rewardStore.activities(

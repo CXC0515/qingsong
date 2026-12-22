@@ -1,3 +1,4 @@
+import { behaviorPoints } from '../growth/ledger';
 import { createHash, randomUUID } from 'node:crypto';
 import { getRosterDatabase } from '../../database/rosterDatabase';
 import { getWorkspaceContext } from '../../context/workspaceContext';
@@ -29,7 +30,7 @@ export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDa
     throw new ClassroomTaskError('ROUND_NOT_FOUND',409,'这轮尚未建立，本笔未保存，请重新读取轮次。');
   const lessonSnapshot=input.targetId?undefined:resolveLesson({scheduleItemId:input.scheduleItemId,classId:input.classId,checkDate:input.occurredDate});
   const event:BehaviorEvent={round:input.round??1,...(input.scheduleItemId?{scheduleItemId:input.scheduleItemId,lessonSnapshot}:{}),id:randomUUID(),operationId:input.operationId,studentId:input.studentId,studentName:name,classId:input.classId,kind:input.kind,projectLabel,note:input.note,occurredDate:input.occurredDate,recordedAt:new Date().toISOString(),actorUserId,targetId:input.targetId??null,retracted:false};
-  insertBehaviorEvent(event,hash); return event;
+  insertBehaviorEvent(event,hash); behaviorPoints(event); return event;
 })();
 export const queryBehaviorOperation = (id:string):BehaviorEvent => {
   const found=findBehaviorOperation(id);if(!found)throw new ClassroomTaskError('OPERATION_NOT_FOUND',404,'暂未查到这笔，请保留原操作并稍后核对。');return JSON.parse(found.data_json);

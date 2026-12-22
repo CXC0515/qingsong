@@ -17,6 +17,7 @@ import { taskApi } from '../../services/classroomTaskApi';
 
 interface StudentProfileV2Props {
   active: boolean;
+  onGrowth:(id:string,pupil:string)=>void;
   onOpenRewardActivity: (id: string) => void;
   onOpenClassroomTask: (taskId: string, studentId: string) => void;
   students: Student[];
@@ -48,7 +49,7 @@ const statusStyle = {
 
 export default function StudentProfileV2({
   active,
-  onOpenRewardActivity,
+  onGrowth,onOpenRewardActivity,
   onOpenClassroomTask,
   students,
   committeeRoles,
@@ -152,7 +153,7 @@ export default function StudentProfileV2({
               返回学生列表
             </button>
             <h2 className="text-2xl font-black text-slate-900 dark:text-slate-50">{selectedStudent.name} 的学生画像</h2>
-            <p className="text-sm text-slate-500 mt-1">{selectedStudent.className} · 学号 {selectedStudent.studentNo}</p>
+            <p className="text-sm text-slate-500 mt-1">{selectedStudent.className}　学号 {selectedStudent.studentNo}</p>
           </div>
           <GlassButton onClick={() => onEditStudent(selectedStudent.id)} variant="primary" className="px-4 py-2 text-sm font-bold flex items-center gap-1.5 transition-all">
             <Edit3 className="w-4 h-4" />
@@ -162,6 +163,7 @@ export default function StudentProfileV2({
 
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5">
           <section className="space-y-5">
+            <GlassButton onClick={()=>onGrowth(selectedStudent.classId,selectedStudent.id)}>个人成长树</GlassButton>
             <StudentRewardRecords key={selectedStudent.id} studentId={selectedStudent.id} onActivity={onOpenRewardActivity} />
             <div className="glass-panel space-y-3 rounded-[24px] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">近期学习与课堂记录</h3><div className="flex gap-2">{[7,30].map(n=><button key={n} className={action} aria-pressed={days===n} onClick={()=>setDays(n)}>近{n}天{days===n?' ✓':''}</button>)}</div></div>

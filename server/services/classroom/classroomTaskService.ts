@@ -1,3 +1,4 @@
+import { studyPoints } from '../growth/ledger';
 import { behaviorKinds } from '../../../src/domain/classroomBehavior';
 import type { RecordProject, CreateRecordProject, RenameRecordProject, LessonSnapshot } from '../../../src/domain/classroomTasks';
 import { quickProjects, type QuickContextInput, type QuickContext, type QuickRecordInput } from '../../../src/domain/classroomTasks';
@@ -186,6 +187,7 @@ export const applyClassroomOperation = (taskId:string,input:OperationInput):Oper
   if (input.kind === 'participation' || input.kind === 'exemption') task.rosterVersion++;
   task.activityRevision++; task.updatedAt=now; saveTask(task);
   const updated = requireTask(taskId); updated.operations.push(operation);
+  if (!taskLevel) studyPoints(updated,input.operationId);
   const result:OperationResult = {operationId:input.operationId,taskId,kind:input.kind,committedAt:now,detail:updated};
   saveTaskOperation(operation,hash,result); return result;
 });

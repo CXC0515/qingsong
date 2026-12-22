@@ -38,17 +38,20 @@ export const rewardStore = {
       ON CONFLICT(owner_id, id) DO UPDATE SET prize_json=excluded.prize_json`)
       .run(getWorkspaceContext().userId, prize.id, encode(prize));
   },
+  tracked(id:string) {
+    return Boolean(db.prepare('SELECT 1 FROM growth_draws WHERE activity=? AND owner=?').get(id,getWorkspaceContext().userId))
+  },
   activities(classId: string, from: string, to: string) {
     const rows = db.prepare(`SELECT a.snapshot_json, a.pending_json FROM classroom_reward_activities a
-      WHERE (?='' OR a.class_id=?) AND a.activity_date BETWEEN ? AND ?
+      WHERE a.owner_id=? AND (?='' OR a.class_id=?) AND a.activity_date BETWEEN ? AND ?
       AND (a.kit_id IS NULL OR EXISTS (SELECT 1 FROM classroom_reward_rounds r WHERE r.activity_id=a.id))
       ORDER BY a.activity_date DESC,a.rowid DESC`)
-      .all(classId, classId, from, to) as ActivityRow[];
+      .all(getWorkspaceContext().userId,classId, classId, from, to) as ActivityRow[];
     return rows.map(toActivity);
   },
   activity(id: string) {
     getWorkspaceContext();
-    const row = db.prepare('SELECT snapshot_json,pending_json FROM classroom_reward_activities WHERE id=?').get(id) as ActivityRow | undefined;
+    const row = db.prepare('SELECT snapshot_json,pending_json FROM classroom_reward_activities WHERE id=? AND owner_id=?').get(id,getWorkspaceContext().userId) as ActivityRow | undefined;
     return row && toActivity(row);
   },
   insertActivity(activity: Activity) {
@@ -87,8 +90,8 @@ export const rewardStore = {
       COALESCE((SELECT json_group_array(json_object('id',e.id,'action',e.action,'actor',e.actor,'at',e.occurred_at,'note',e.note)
       ORDER BY e.rowid) FROM classroom_reward_events e WHERE e.reward_id=r.round_id), '[]') AS events_json
       FROM classroom_rewards r JOIN classroom_reward_rounds o ON o.id=r.round_id
-      JOIN classroom_reward_activities a ON a.id=o.activity_id WHERE ${column}=?
-      ORDER BY json_extract(o.snapshot_json, '$.drawnAt') DESC, o.rowid DESC`).all(id) as Array<{
+      JOIN classroom_reward_activities a ON a.id=o.activity_id WHERE a.owner_id=? AND ${column}=?
+      ORDER BY json_extract(o.snapshot_json, '$.drawnAt') DESC, o.rowid DESC`).all(getWorkspaceContext().userId,id) as Array<{
         round_id: string; student_id: string; admitted_at: string; admitted_by: string; state: Reward['state'];
         activity_json: string; round_json: string; events_json: string;
       }>;

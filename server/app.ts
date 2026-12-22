@@ -1,3 +1,4 @@
+import growthRouter from './routes/growth';
 import preparationRouter from './routes/preparation';
 import preparationDocumentsRouter from './routes/preparationDocuments';
 import { officialAssistantProxy } from './services/assistant/officialAssistant';
@@ -147,6 +148,7 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   app.use('/api', rosterRouter);
   app.use('/api', classroomRouter);
   app.use('/api', classroomTasksRouter);
+  app.use('/api', growthRouter);
   app.use('/api', classroomRewardsRouter);
   app.use('/api', classroomNamePickerRouter);
   app.use('/api', classroomBehaviorRouter);

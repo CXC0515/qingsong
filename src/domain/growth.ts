@@ -1,0 +1,56 @@
+import type { ClassroomLayout } from './types';
+export const stages = ['松种', '松芽', '松苗', '幼松', '小松树', '青松', '苍松'];
+export const caps = ['普通', '银', '金'];
+export type GrowthRules = {
+  levels: number[];
+  costs: number[];
+  scores: Record<string, number>;
+  offers: Record<string, number>;
+};
+export const defaults: GrowthRules = {
+  levels: [0, 1, 5, 15, 35, 70, 120],
+  costs: [5, 10, 20],
+  scores: { participation: 1 },
+  offers: { ticket: 0 },
+};
+export type Pupil = { id: string; name: string; number: string; balance: number; total: number; tickets: number };
+export type Gift = { id: string; name: string; kind: 'physical' | 'voucher' | 'ticket'; scope: string; stock: number };
+export type Receipt = {
+  id: string;
+  student: string;
+  prize: string;
+  name: string;
+  kind: Gift['kind'];
+  price: number;
+  created: string;
+  used: string | null;
+  held: string | null;
+  activity?: string;
+  last?: string;
+  season: string;
+};
+export type Entry = {
+  id: string;
+  student: string;
+  source: string;
+  ref: string;
+  label: string;
+  amount: number;
+  created: string;
+};
+export interface GrowthView {
+  season: string;
+  name: string;
+  revision: number;
+  rules: GrowthRules;
+  students: Pupil[];
+  layout: ClassroomLayout;
+  projects: { key: string; label: string; category: string }[];
+  gifts: Gift[];
+  orders: Receipt[];
+  entries: Entry[];
+  history: { id: string; name: string }[];
+  offline: { id: string; name: string }[];
+}
+export const stageOf = (rules: GrowthRules, total: number) =>
+  Math.max(0, rules.levels.filter((x) => x <= total).length - 1);

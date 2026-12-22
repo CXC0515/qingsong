@@ -1,0 +1,434 @@
+.growth {
+  --gro-ink: #193b2d;
+  --gro-green: #218358;
+  --gro-muted: #606c64;
+  --gro-bg: #fff;
+  --gro-wash: #effaf3;
+  --gro-line: #b4ddc4;
+  color: var(--gro-ink);
+  font-size: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.dark .growth {
+  --gro-ink: #b1f1cb;
+  --gro-green: #30a46c;
+  --gro-muted: #b0b7b1;
+  --gro-bg: #121b17;
+  --gro-wash: #132d21;
+  --gro-line: #20573e;
+}
+.growth strong,
+.growth b {
+  font-size: 18px;
+}
+.growth small {
+  font-size: 12px;
+  display: block;
+  color: var(--gro-muted);
+}
+.growth :is(input:not([type='checkbox']), select, button:not(.qs-button)) {
+  font-size: 14px;
+  min-height: 40px;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--gro-bg);
+  border: 0.5px solid var(--gro-line);
+  color: inherit;
+}
+.growth input[type='checkbox'] {
+  accent-color: var(--gro-green);
+}
+.growth input[type='number'] {
+  width: 90px;
+}
+.growth button,
+.growth summary {
+  cursor: pointer;
+}
+.growth button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.growth button:not(.qs-button):hover {
+  background: var(--gro-wash);
+}
+.growth button.gro-primary,
+.growth button[aria-pressed='true']:not(.gro-seat) {
+  background: var(--gro-green);
+  color: white;
+}
+.growth button.gro-primary:hover,
+.growth button[aria-pressed='true']:not(.gro-seat):hover {
+  background: #2b9a66;
+}
+.gro-line,
+.gro-actions,
+.growth nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gro-actions > * {
+  flex: 1;
+}
+.gro-line {
+  justify-content: space-between;
+}
+.gro-record {
+  border-top: 0.5px solid var(--gro-line);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.gro-record span:first-of-type {
+  flex: 1 1 135px;
+}
+.gro-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.gro-box {
+  border-radius: 20px;
+  overflow: hidden;
+  border: 0.5px solid var(--gro-line);
+  background: var(--gro-bg);
+  min-width: 0;
+  align-self: start;
+}
+.gro-pad {
+  padding: 16px;
+}
+.gro-pair,
+.gro-personal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 308px;
+  gap: 16px;
+}
+.gro-personal {
+  grid-template-columns: 1.2fr 1fr;
+}
+.gro-personal > * {
+  min-width: 0;
+}
+.gro-scroll {
+  overflow: auto;
+}
+.gro-field,
+.gro-hero {
+  position: relative;
+  background: url('../../../docs/assets/growth/spring.png') center/100% 100%;
+}
+.gro-grid {
+  position: absolute;
+  inset: 16% 5% 5%;
+  display: grid;
+  gap: 2px;
+}
+.growth .gro-seat,
+.growth .gro-hang {
+  position: relative;
+  border: none !important;
+  background: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  opacity: 1 !important;
+}
+.gro-seat span {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #ffffffdf;
+  padding: 1px 5px;
+  color: #193b2d;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.gro-seat:is([aria-pressed='true'], :hover) span {
+  background: #193b2d;
+  color: white;
+}
+.gro-tree {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  object-fit: contain;
+  object-position: bottom;
+  max-width: 100%;
+  filter: drop-shadow(1px 2px 2px #193b2d20);
+}
+.gro-seat .gro-tree {
+  bottom: 18px;
+  max-height: calc(100% - 18px);
+}
+.gro-cone {
+  display: inline-block;
+  width: 28px;
+  vertical-align: middle;
+  filter: drop-shadow(0 1px 1px #193b2d60);
+}
+.gro-seat .gro-cone {
+  position: absolute;
+  width: 16px;
+  bottom: 28%;
+  left: 54%;
+}
+.gro-hero {
+  height: clamp(260px, 52dvh, 520px);
+  container-type: size;
+  background-position: left center;
+  background-size: 240% 110%;
+}
+.gro-sidebar .gro-hero {
+  height: 210px;
+}
+.gro-hero .gro-tree {
+  bottom: 6%;
+  animation: gro-rise 0.25s ease-out;
+  transform-origin: bottom;
+}
+@keyframes gro-rise {
+  from {
+    transform: translateX(-50%) scale(0.92);
+  }
+}
+.growth .gro-hang {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 44px;
+}
+.gro-hang:hover .gro-cone {
+  filter: drop-shadow(0 0 4px white);
+}
+.gro-personal .gro-cone {
+  width: 32px;
+}
+.growth progress {
+  accent-color: var(--gro-green);
+  width: 100%;
+  height: 10px;
+}
+.gro-columns,
+.gro-stages {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+.gro-stages {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.gro-stages label {
+  padding: 8px;
+  background: var(--gro-wash);
+  border-radius: 14px;
+}
+.gro-stages label div {
+  height: 118px;
+  position: relative;
+}
+.gro-stages input {
+  display: block;
+  margin: 6px auto;
+}
+.gro-notice,
+.gro-error {
+  background: var(--gro-wash);
+  padding: 10px;
+  border-radius: 12px;
+}
+.gro-error {
+  color: #ce2c31;
+}
+.gro-project {
+  position: fixed;
+  inset: 0;
+  background: var(--gro-bg);
+  z-index: 9999;
+  padding: 0;
+  display: block;
+}
+.gro-project :is(.gro-scroll, .gro-box) {
+  height: 100%;
+}
+.gro-project > button,
+.gro-project > span {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+}
+.gro-project .gro-seat span {
+  font-size: 16px;
+}
+@media (max-width: 1050px) {
+  .gro-pair,
+  .gro-personal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gro-sidebar {
+    display: none;
+  }
+  .gro-stages {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .growth {
+    padding: 8px;
+    gap: 10px;
+  }
+  .gro-pad {
+    padding: 12px;
+  }
+  .gro-stages {
+    gap: 6px;
+  }
+  .gro-stages label {
+    padding: 4px;
+  }
+  .gro-stages label div {
+    height: 78px;
+  }
+  .growth .gro-stages input {
+    padding: 4px;
+    text-align: center;
+  }
+  .gro-hero {
+    height: clamp(195px, 35dvh, 290px);
+  }
+  .gro-personal .gro-cone {
+    width: 22px;
+  }
+  .growth nav {
+    gap: 5px;
+  }
+  .growth nav button:not(.qs-button) {
+    padding: 6px 8px;
+  }
+  .gro-seat span {
+    padding: 1px 2px;
+  }
+  .gro-seat .gro-cone {
+    width: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gro-hero .gro-tree {
+    animation: none;
+  }
+}
+.gro-drop {
+  position: absolute;
+  top: 5%;
+  left: 55%;
+  color: white;
+  background: var(--gro-green);
+  padding: 3px 9px;
+  border-radius: 18px;
+  pointer-events: none;
+}
+.gro-drop:after {
+  content: '';
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  left: 4px;
+  top: 115%;
+  border-radius: 0 60% 60%;
+  transform: rotate(45deg);
+  background: #5eb1ef;
+  box-shadow:
+    10px 16px #8ec8f6,
+    -12px 17px #c2e5ff;
+  animation: gro-drip 0.65s ease-in forwards;
+}
+@keyframes gro-drip {
+  to {
+    top: 340%;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gro-drop:after {
+    display: none;
+  }
+}
+.growth {
+  padding-bottom: 92px;
+}
+dialog .growth,
+.growth.gro-project {
+  padding-bottom: 0;
+}
+.gro-podium {
+  display: grid;
+  position: absolute;
+  inset: 1% 10% 84%;
+  grid-template-columns: repeat(5, 1fr);
+}
+.gro-podium > *:nth-child(3) {
+  grid-column: 4;
+}
+.growth .gro-podium button {
+  position: relative;
+  padding: 0;
+  background: none;
+  border: none;
+  opacity: 1;
+}
+.gro-podium span {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: white;
+  color: #193b2d;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.gro-podium img {
+  bottom: 15px;
+  max-height: calc(100% - 15px);
+}
+.growth progress {
+  appearance: none;
+  height: 7px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.growth progress::-webkit-progress-bar {
+  background: var(--gro-wash);
+}
+.growth progress::-webkit-progress-value {
+  background: var(--gro-green);
+}
+.gro-scroll {
+  overscroll-behavior-x: contain;
+}
+@media (max-width: 640px) {
+  .growth .gro-box input[type='search'] {
+    width: 126px;
+  }
+  .gro-seat span {
+    letter-spacing: -0.2px;
+  }
+  .gro-project .gro-seat span {
+    font-size: 12px;
+  }
+}

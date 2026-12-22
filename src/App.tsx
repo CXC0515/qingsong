@@ -40,6 +40,7 @@ import {assistantSourceRoute} from './domain/assistantSourceRoute';
 import ClassroomTasksWorkspace from './features/classroom-tasks/ClassroomTasksWorkspace';
 import ClassroomRewards from './features/classroom-rewards/ClassroomRewards';
 import ClassroomNamePicker from './features/classroom-name-picker/ClassroomNamePicker';
+import Growth from './features/growth/Growth';
 import ClassroomToolbox from './features/classroom-toolbox/ClassroomToolbox';
 import VirtualClassroom from './features/classroom/VirtualClassroom';
 import ClassManagement from './features/classes/ClassManagement';
@@ -134,7 +135,7 @@ export default function App() {
   const [lessonRoute,setLessonRoute]=useState<LessonRoute|null>(()=>readLessonRoute(authState.user.id));
   const [classroomHeaderTarget,setClassroomHeaderTarget]=useState<HTMLDivElement|null>(null);
   const [namePickerOpen, setNamePickerOpen] = useState(false);
-  const [rewardTool, setRewardTool] = useState<{ activityId?: string } | null>(null);
+  const [rewardTool, setRewardTool] = useState<{ activityId?: string; growth?: boolean; pupil?:string; from?:PageId } | null>(null);
   const [classroomTaskId, setClassroomTaskId] = useState<string | undefined>(() => readTaskRoute()?.taskId);
   const [classroomTaskStudentId, setClassroomTaskStudentId] = useState<string | undefined>();
   const [taskNavigation, setTaskNavigation] = useState<TaskNavigationContext | null>(null);
@@ -798,14 +799,18 @@ export default function App() {
       onToggleGroup={toggleGroup}
     >
       {/* Page Router */}
-          {activePage === 'classroom-rewards' && (rewardTool
+          {activePage === 'classroom-rewards' && (rewardTool?.growth
+            ? <Growth classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil}
+                draw={id=>{setSelectedClassId(id);setRewardTool({})}}
+                back={()=>{if(rewardTool.from)setActivePage(rewardTool.from);setRewardTool(null)}}/>
+            : rewardTool
             ? <ClassroomRewards key={rewardTool.activityId ?? 'new-draw'} classes={classes} students={students}
               initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardTool.activityId}
               onBackToToolbox={() => { setRewardTool(null); setNamePickerOpen(false); }} />
             : namePickerOpen
             ? <ClassroomNamePicker classes={classes} students={students} initialClassId={selectedClassId}
                 identityKey={authState.user.id} onBack={() => setNamePickerOpen(false)} />
-            : <ClassroomToolbox onOpenTasks={() => openClassroomTask()} onOpenRewards={() => setRewardTool({})}
+            : <ClassroomToolbox onGrowth={()=>setRewardTool({growth:true})} onOpenTasks={() => openClassroomTask()} onOpenRewards={() => setRewardTool({})}
                 onOpenNamePicker={() => setNamePickerOpen(true)} />)}
           {activePage === 'classroom-tasks' && (
             <ClassroomTasksWorkspace
@@ -850,6 +855,7 @@ export default function App() {
           {(activePage === 'classroom' || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'classroom')) && (
             <div className={activePage === 'classroom' ? 'contents' : 'hidden'} aria-hidden={activePage !== 'classroom'}>
             <VirtualClassroom
+              onGrowth={id=>{if(setActivePage('classroom-rewards')){setSelectedClassId(id);setRewardTool({growth:true,from:'classroom'})}}}
               students={students}
               classes={classes}
               committeeRoles={committeeRoles}
@@ -1012,6 +1018,7 @@ export default function App() {
           {(activePage === 'diagnosis-workspace' || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'diagnosis-workspace')) && (
             <div className={activePage === 'diagnosis-workspace' ? 'contents' : 'hidden'} aria-hidden={activePage !== 'diagnosis-workspace'}>
             <DiagnosisWorkspace
+              onGrowth={(id,pupil)=>{if(setActivePage('classroom-rewards')){setSelectedClassId(id);setRewardTool({growth:true,pupil,from:'diagnosis-workspace'})}}}
               onOpenRewardActivity={activityId => {
                 if (setActivePage('classroom-rewards')) setRewardTool({ activityId });
               }}

@@ -22,6 +22,7 @@ interface DiagnosisWorkspaceProps {
   selectedStudentId: string;
   onSelectClass: (classId: string) => void;
   onSelectStudent: (studentId: string) => void;
+  onGrowth:(id:string,pupil:string)=>void;
   onOpenRewardActivity: (id: string) => void;
   onOpenClassroomTask: (taskId: string, studentId: string) => void;
   onEditStudent: (studentId: string) => void;
@@ -49,7 +50,7 @@ export default function DiagnosisWorkspace({
   selectedStudentId,
   onSelectClass,
   onSelectStudent,
-  onOpenRewardActivity,
+  onGrowth,onOpenRewardActivity,
   onOpenClassroomTask,
   onEditStudent,
   onAddObservation,
@@ -100,7 +101,7 @@ export default function DiagnosisWorkspace({
       )}
 
       {activeTab === 'student' && (
-        <StudentProfile
+        <StudentProfile onGrowth={onGrowth}
           active={active}
           students={students}
           committeeRoles={committeeRoles}

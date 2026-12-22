@@ -1,3 +1,4 @@
+import {readGrowth} from '../../services/growthApi'
 import { ArrowLeft, ChevronsUpDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
@@ -56,6 +57,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [name, setName] = useState('课堂奖励');
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(dateNow);
+  const [useTickets,useEarned]=useState(false)
   const [passes, setPasses] = useState(1);
   const [drawCounts, setDrawCounts] = useState<Record<string, number>>({});
   const [countEditor, setCountEditor] = useState<{ studentId?: string; title: string; count: number; canReset: boolean } | null>(null);
@@ -130,7 +132,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }, [view, filter, historyRevision]);
 
   function selectClass(id: string) {
-    setClass(id);
+    setClass(id);useEarned(false);
     setDrawCounts({});
     setParticipants(idsFor(students, id));
   }
@@ -144,7 +146,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   async function start(source: Activity['source']) {
     await run(async () => {
       const config: Omit<StartActivity, 'id'> = {
-        source, classId, participantIds: scheduled.map(student => student.id), pool, game, date, name, reason, passes,
+        source, classId, useTickets, participantIds: scheduled.map(student => student.id), pool, game, date, name, reason, passes,
         drawCounts: Object.fromEntries(scheduled.map(student => [student.id, student.count])),
       };
       const key = JSON.stringify(config);
@@ -306,6 +308,14 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </div>
       </section>
       <div className="qr-start-options">
+        <div className="qr-box space-y-2"><strong>次数来源</strong><div className="qr-actions">
+          <GlassButton variant={!useTickets?'primary':'secondary'} onClick={()=>selectClass(classId)}>老师指定</GlassButton>
+          <GlassButton variant={useTickets?'primary':'secondary'} disabled={busy||!classId} onClick={()=>run(async()=>{
+            const people=(await readGrowth(classId)).students.filter(p=>p.tickets>0)
+            if(!people.length)throw Error('本班暂无可用机会，请先在课堂奖励中兑换。')
+            useEarned(true);setParticipants(people.map(p=>p.id));setDrawCounts(Object.fromEntries(people.map(p=>[p.id,Math.min(20,p.tickets)])))
+          })}>使用已兑换机会</GlassButton></div>
+          <small>新增实物按本场份数首次入库。已有实物共用库存。离线包提前预留，请在导入后到奖品库存释放余量。</small></div>
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">调整本场奖池</summary>
           <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />

@@ -1,0 +1,289 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { GrowthView, GrowthRules, Receipt, Entry } from '../../../src/domain/growth';
+import { getClassroomLayout } from '../../repositories/classroomRepository';
+import { listStudents } from '../../repositories/rosterRepository';
+import { idSchema, nameSchema } from '../../schemas/classroomRewards';
+import { listRecordProjects } from '../classroom/classroomTaskService';
+import { changeReward } from '../classroom/classroomRewardsService';
+import { current, db, ensure, now, post, owner, newSeason, type Season } from './ledger';
+import { adjust, gifts, saveGift, closeKit } from './inventory';
+
+const integer = z.number().int().min(0).max(99999);
+const ascending = (count: number) =>
+  z
+    .array(integer)
+    .length(count)
+    .refine((a) => a.every((v, i) => !i || a[i - 1] < v));
+const rulesSchema = z.object({
+  scores: z.record(idSchema, integer),
+  offers: z.record(idSchema, z.number().int().min(0).max(2)),
+  levels: ascending(7).refine((a) => a[0] === 0),
+  costs: ascending(3).refine((a) => a[0] > 0),
+});
+const command = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('water'),
+    ids: z.array(idSchema).min(1).max(500),
+    amount: integer.positive(),
+    reason: nameSchema,
+  }),
+  z.object({ type: z.literal('undo'), id: idSchema }),
+  z.object({ type: z.literal('settings'), rules: rulesSchema }),
+  z.object({ type: z.literal('season'), name: nameSchema }),
+  z.object({
+    type: z.literal('stock'),
+    id: idSchema,
+    amount: z.number().int().min(-99999).max(99999),
+    exclusive: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('add'),
+    kind: z.enum(['physical', 'voucher']),
+    name: nameSchema,
+    amount: integer,
+    exclusive: z.boolean(),
+    tier: z.number().int().min(0).max(2),
+  }),
+  z.object({
+    type: z.literal('exchange'),
+    student: idSchema,
+    id: idSchema,
+    price: integer.positive(),
+    immediate: z.boolean(),
+    name: nameSchema,
+  }),
+  z.object({ type: z.literal('receive'), ids: z.array(idSchema).min(1).max(500), draw: z.boolean() }),
+  z.object({ type: z.literal('close'), id: idSchema }),
+]);
+export const writeSchema = z.object({
+  classId: idSchema,
+  operationId: idSchema,
+  season: idSchema,
+  revision: integer,
+  command,
+});
+function roster(s: Season) {
+  const accounts = db.prepare(`SELECT student,balance,total FROM growth_accounts WHERE season=?`).all(s.id) as {
+    student: string;
+    balance: number;
+    total: number;
+  }[];
+  const tickets = db
+    .prepare(
+      `SELECT student,count(*) n FROM growth_orders o JOIN growth_seasons s ON o.season=s.id
+    WHERE s.owner=? AND s.classId=? AND o.kind='ticket' AND o.held IS NULL AND o.used IS NULL GROUP BY student`,
+    )
+    .all(owner(), s.classId) as { student: string; n: number }[];
+  const students = listStudents(s.classId)
+    .filter((p) => p.enrollmentStatus === 'active')
+    .map((p) => {
+      const a = accounts.find((a) => a.student === p.studentId);
+      return {
+        id: p.studentId,
+        name: p.name,
+        number: p.studentNo,
+        total: a?.total ?? 0,
+        balance: a?.balance ?? 0,
+        tickets: tickets.find((t) => t.student === p.studentId)?.n ?? 0,
+      };
+    });
+  students.sort((a, b) => a.number.localeCompare(b.number, 'zh-CN', { numeric: true }));
+  return { students, layout: getClassroomLayout(s.classId)! };
+}
+function receipts(s: Season): Receipt[] {
+  const orders = db
+    .prepare(
+      `SELECT o.* FROM growth_orders o JOIN growth_seasons s ON o.season=s.id
+    WHERE s.owner=? AND s.classId=? ORDER BY o.rowid DESC`,
+    )
+    .all(owner(), s.classId) as Receipt[];
+  const wins = db
+    .prepare(
+      `SELECT r.round_id id,r.student_id student,a.id activity,r.admitted_at created,
+    json_extract(t.snapshot_json,'$.prize.id') prize,json_extract(t.snapshot_json,'$.prize.name') name,
+    json_extract(t.snapshot_json,'$.prize.kind') kind,0 price,NULL held,'' season,
+    CASE WHEN r.state='redeemed' THEN r.admitted_at END used,
+    (SELECT e.id FROM classroom_reward_events e WHERE e.reward_id=r.round_id ORDER BY e.rowid DESC LIMIT 1) last
+    FROM classroom_rewards r JOIN classroom_reward_rounds t ON r.round_id=t.id
+    JOIN classroom_reward_activities a ON t.activity_id=a.id
+    WHERE a.owner_id=? AND a.class_id=? AND r.state!='revoked'`,
+    )
+    .all(owner(), s.classId) as Receipt[];
+  return [...orders, ...wins].sort((a, b) => b.created.localeCompare(a.created));
+}
+export function activeClass(classId: string) {
+  ensure(db.prepare("SELECT 1 FROM classes WHERE id=? AND status='active'").get(classId), '请选择在用班级');
+}
+export function readGrowth(classId: string, archive?: string, projection = false): GrowthView {
+  return db.transaction(() => {
+    activeClass(classId);
+    const s = archive
+      ? (db
+          .prepare('SELECT * FROM growth_seasons WHERE owner=? AND classId=? AND id=? AND snapshot IS NOT NULL')
+          .get(owner(), classId, archive) as Season)
+      : current(classId);
+    ensure(s, '学期不存在');
+    if (projection)
+      return {
+        season: s.id,
+        name: s.name,
+        revision: s.revision,
+        rules: JSON.parse(s.config),
+        entries: [],
+        projects: [],
+        gifts: [],
+        orders: [],
+        history: [],
+        offline: [],
+        ...(s.snapshot
+          ? { students: JSON.parse(s.snapshot).students, layout: JSON.parse(s.snapshot).layout }
+          : roster(s)),
+      };
+    const history = db
+      .prepare(
+        'SELECT id,name FROM growth_seasons WHERE owner=? AND classId=? AND snapshot IS NOT NULL ORDER BY rowid DESC',
+      )
+      .all(owner(), classId);
+    const entries = db.prepare('SELECT * FROM growth_ledger WHERE season=? ORDER BY rowid DESC').all(s.id) as Entry[];
+    const offline = db
+      .prepare(
+        `SELECT a.id,json_extract(a.snapshot_json,'$.name') name FROM classroom_reward_activities a
+      JOIN growth_draws d ON a.id=d.activity WHERE a.owner_id=? AND a.class_id=? AND a.kit_id IS NOT NULL
+      AND json_extract(a.snapshot_json,'$.endedAt') IS NULL`,
+      )
+      .all(owner(), classId);
+    return {
+      season: s.id,
+      name: s.name,
+      revision: s.revision,
+      rules: JSON.parse(s.config),
+      history,
+      entries,
+      ...(s.snapshot ? JSON.parse(s.snapshot) : { ...roster(s), orders: receipts(s) }),
+      projects: listRecordProjects(),
+      gifts: gifts(classId),
+      offline,
+    };
+  })();
+}
+export function writeGrowth(input: z.infer<typeof writeSchema>) {
+  return db
+    .transaction(() => {
+      const { classId, operationId, command: c } = input;
+      const request = JSON.stringify(input);
+      const previous = db
+        .prepare('SELECT request FROM growth_operations WHERE owner=? AND id=?')
+        .get(owner(), operationId) as { request: string };
+      if (previous) {
+        ensure(previous.request === request, '操作编号重复，请重新发起');
+        return;
+      }
+      activeClass(classId);
+      const s = current(classId);
+      ensure(s.id === input.season && s.revision === input.revision, '学期或规则已变化，请刷新');
+      const config: GrowthRules = JSON.parse(s.config);
+      const update = () =>
+        db
+          .prepare('UPDATE growth_seasons SET config=?,revision=revision+1 WHERE id=?')
+          .run(JSON.stringify(config), s.id);
+      const pupil = (id: string) => {
+        ensure(
+          db
+            .prepare("SELECT 1 FROM class_memberships WHERE class_id=? AND student_id=? AND status='active'")
+            .get(classId, id),
+          '学生名单已变化',
+        );
+      };
+      switch (c.type) {
+        case 'water':
+          for (const id of new Set(c.ids)) {
+            pupil(id);
+            post(s.id, id, 'water', operationId, c.reason, c.amount);
+          }
+          break;
+        case 'undo': {
+          const row = db
+            .prepare("SELECT * FROM growth_ledger WHERE season=? AND id=? AND source='water'")
+            .get(s.id, c.id) as Entry;
+          ensure(
+            row && !db.prepare("SELECT 1 FROM growth_ledger WHERE source='undo' AND ref=?").get(c.id),
+            '浇灌不存在或已经撤销',
+          );
+          post(s.id, row.student, 'undo', c.id, '撤销' + row.label, -row.amount);
+          break;
+        }
+        case 'settings':
+          Object.assign(config, c.rules);
+          update();
+          break;
+        case 'season': {
+          const snap = {
+            ...roster(s),
+            orders: receipts(s).filter((o) => o.season === s.id || (o.activity && o.created >= s.start)),
+          };
+          db.prepare('UPDATE growth_seasons SET snapshot=? WHERE id=?').run(JSON.stringify(snap), s.id);
+          newSeason(classId, c.name, s.config);
+          break;
+        }
+        case 'add': {
+          const id = randomUUID();
+          saveGift(
+            { id, name: c.name, kind: c.kind, tier: 'common' },
+            c.exclusive ? classId : '',
+            c.kind === 'physical' ? c.amount : 0,
+          );
+          config.offers[id] = c.tier;
+          update();
+          break;
+        }
+        case 'stock': {
+          const item = gifts(classId).find((g) => g.id === c.id);
+          ensure(item && item.kind !== 'ticket', '奖品不可用');
+          db.prepare(
+            `INSERT INTO growth_inventory VALUES(?,?,?,0) ON CONFLICT(owner,prize) DO UPDATE SET scope=excluded.scope`,
+          ).run(owner(), item.id, c.exclusive ? classId : '');
+          if (item.kind === 'physical' && c.amount) adjust(item.id, c.amount, '教师调整');
+          break;
+        }
+        case 'exchange': {
+          pupil(c.student);
+          const gift = gifts(classId).find((g) => g.id === c.id);
+          ensure(gift && gift.name === c.name && config.costs[config.offers[c.id]] === c.price, '奖品或价格已变化');
+          const account = db
+            .prepare('SELECT balance FROM growth_accounts WHERE season=? AND student=?')
+            .get(s.id, c.student) as { balance: number };
+          ensure(account?.balance >= c.price, '可用积分不足');
+          if (gift.kind === 'physical') adjust(c.id, -1, '积分兑换 ' + operationId);
+          post(s.id, c.student, 'exchange', operationId, '兑换' + gift.name, -c.price);
+          db.prepare('INSERT INTO growth_orders VALUES(?,?,?,?,?,?,?,?,?,NULL)').run(
+            randomUUID(),
+            s.id,
+            c.student,
+            c.id,
+            gift.name,
+            gift.kind,
+            c.price,
+            now(),
+            c.immediate && gift.kind === 'physical' ? now() : null,
+          );
+          break;
+        }
+        case 'receive': {
+          const all = receipts(s);
+          for (const id of new Set(c.ids)) {
+            const item = all.find((o) => o.id === id && !!o.activity === c.draw);
+            ensure(item && !item.used && item.kind !== 'ticket', '奖品状态已变化');
+            if (item.activity) changeReward(item.id, randomUUID(), 'redeem', '', item.last ?? null);
+            else db.prepare('UPDATE growth_orders SET used=? WHERE id=?').run(now(), id);
+          }
+          break;
+        }
+        case 'close':
+          closeKit(c.id, classId);
+          break;
+      }
+      db.prepare('INSERT INTO growth_operations VALUES(?,?,?,?)').run(owner(), operationId, request, now());
+    })
+    .immediate();
+}

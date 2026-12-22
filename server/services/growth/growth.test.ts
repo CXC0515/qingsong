@@ -1,0 +1,235 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID as uuid } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { defaultPool, type Round } from '../../../src/domain/classroomRewards';
+import { stageOf } from '../../../src/domain/growth';
+
+const dir = mkdtempSync(path.join(tmpdir(), 'qs-growth-'));
+process.env.APP_DATA_ROOT = dir;
+const { runWithWorkspace, createWorkspaceContext } = await import('../../context/workspaceContext');
+const { closeRosterDatabase } = await import('../../database/rosterDatabase');
+const { createStudent, createClass } = await import('../../repositories/rosterRepository');
+const { readGrowth, writeGrowth, writeSchema } = await import('./service');
+const { today, db } = await import('./ledger');
+const { recordBehavior } = await import('../classroom/classroomBehaviorService');
+const { readQuickContext, recordQuick, applyClassroomOperation } = await import('../classroom/classroomTaskService');
+const { createActivity, drawOnline, finishOnline, importRounds } = await import('../classroom/classroomRewardsService');
+after(() => {
+  closeRosterDatabase();
+  rmSync(dir, { recursive: true, force: true });
+});
+const setup = () => {
+  const school = createClass({ name: uuid(), grade: '三年级', term: '秋季', headTeacher: '老师', status: 'active' });
+  const classId = school.id;
+  const student = createStudent({ name: '学生', classId, studentNo: '01' }).id;
+  const read = () => readGrowth(classId);
+  const request = (command: unknown) => {
+    const { season, revision } = read();
+    return writeSchema.parse({ operationId: uuid(), season, revision, classId, command });
+  };
+  const run = (command: unknown) => writeGrowth(request(command));
+  const water = (amount: number) => run({ type: 'water', ids: [student], amount, reason: '鼓励' });
+  const ticket = () => run({ type: 'exchange', student, id: 'ticket', price: 5, name: '抽奖机会', immediate: false });
+  return { classId, student, read, run, request, water, ticket };
+};
+function scenario(name: string, fn: (space: string) => void) {
+  test(name, () => {
+    const space = uuid();
+    runWithWorkspace(createWorkspaceContext('teacher-first', space, 'teacher'), () => fn(space));
+  });
+}
+scenario('启用日、表现重放、撤销负余额和跨教师隔离', (space) => {
+  const { classId, student, read, water, ticket } = setup();
+  const event = {
+    classId,
+    studentId: student,
+    kind: 'participation',
+    note: '',
+    operationId: uuid(),
+    occurredDate: today(),
+  };
+  recordBehavior({ ...event, occurredDate: '2000-01-01', operationId: uuid() });
+  assert.equal(read().entries.length, 0);
+  const first = recordBehavior(event);
+  recordBehavior(event);
+  water(4);
+  ticket();
+  assert.equal(read().students[0].balance, 0);
+  recordBehavior({ ...event, targetId: first.id, operationId: uuid() });
+  assert.equal(read().students[0].balance, -1);
+  water(3);
+  assert.equal(read().students[0].balance, 2);
+  runWithWorkspace(createWorkspaceContext('teacher-second', space, 'teacher'), () => {
+    assert.equal(read().students[0].balance, 0);
+    assert.equal(read().orders.length, 0);
+  });
+});
+scenario('首次结果更正按原值计算，补测不奖励', () => {
+  const { classId, student, read, run } = setup();
+  const set = (rate: number) => run({ type: 'settings', rules: { ...read().rules, scores: { recitation: rate } } });
+  set(3);
+  const q = { classId, projectKey: 'recitation', checkDate: today() };
+  const quick = readQuickContext(q);
+  const saved = recordQuick({
+    ...q,
+    round: 1,
+    operationId: uuid(),
+    contextToken: quick.contextToken,
+    expectedMetadataVersion: 0,
+    members: [{ studentId: student, expectedVersion: 0, result: 'negative' }],
+  });
+  const p = saved.detail.participants[0];
+  const op = { participantId: p.id, reason: '纠错', result: 'positive' as const };
+  const second = applyClassroomOperation(saved.taskId, {
+    ...op,
+    kind: 'retest',
+    operationId: uuid(),
+    expectedVersion: 1,
+  });
+  assert.equal(read().students[0].balance, 0);
+  set(9);
+  applyClassroomOperation(saved.taskId, {
+    ...op,
+    kind: 'retract',
+    operationId: uuid(),
+    expectedVersion: 2,
+    targetEventId: second.detail.participants[0].currentEventId!,
+  });
+  applyClassroomOperation(saved.taskId, {
+    ...op,
+    kind: 'correct',
+    operationId: uuid(),
+    expectedVersion: 3,
+    targetEventId: p.currentEventId!,
+  });
+  assert.equal(read().students[0].balance, 3);
+});
+scenario('七阶段、撤销、归档和跨学期旧请求', () => {
+  const { read, run, water, request, classId } = setup();
+  const rules = read().rules;
+  assert.deepEqual(
+    rules.levels.map((n) => stageOf(rules, n)),
+    [0, 1, 2, 3, 4, 5, 6],
+  );
+  water(34);
+  water(1);
+  const old = read();
+  const undo = request({ type: 'undo', id: old.entries[0].id });
+  run({ type: 'season', name: '春季' });
+  assert.throws(() => writeGrowth(undo));
+  assert.equal(read().students[0].total, 0);
+  assert.equal(readGrowth(classId, old.season).students[0].total, 35);
+});
+scenario('共享库存、班级专属、最后一件、领取和幂等', () => {
+  const a = setup(),
+    b = setup();
+  a.run({ type: 'add', name: '钢笔', amount: 1, kind: 'physical', exclusive: false, tier: 0 });
+  const id = a.read().gifts[0].id;
+  b.run({ type: 'settings', rules: { ...b.read().rules, offers: { [id]: 0 } } });
+  const buy = { type: 'exchange', id, name: '钢笔', price: 5, immediate: false };
+  a.water(10);
+  b.water(10);
+  const req = a.request({ ...buy, student: a.student });
+  writeGrowth(req);
+  writeGrowth(req);
+  assert.throws(() => b.run({ ...buy, student: b.student }));
+  assert.equal(b.read().students[0].balance, 10);
+  assert.equal(a.read().orders.length, 1);
+  a.run({ type: 'receive', draw: false, ids: [a.read().orders[0].id] });
+  assert.equal(b.read().gifts[0].stock, 0);
+  assert.equal(a.read().students[0].balance, 5);
+  a.run({ type: 'stock', id, amount: 1, exclusive: true });
+  assert.equal(
+    b.read().gifts.some((g) => g.id === id),
+    false,
+  );
+});
+for (const source of ['online', 'offline'] as const)
+  scenario(source + ' 抽奖预留、释放和结算', () => {
+    const { read, water, ticket, classId, student, run } = setup();
+    water(15);
+    ticket();
+    ticket();
+    const prize = { id: 'pen', kind: 'physical' as const, name: '笔', tier: 'gold' as const };
+    const activity = createActivity({
+      classId,
+      participantIds: [student],
+      name: '本场',
+      id: uuid(),
+      date: today(),
+      source,
+      game: 'wheel',
+      reason: '',
+      passes: 2,
+      useTickets: true,
+      pool: { ...defaultPool(), prizes: [{ ...prize, quantity: 2 }] },
+    });
+    if (source === 'online') {
+      const id = uuid();
+      drawOnline(activity.id, id, 0);
+      assert.equal(read().students[0].tickets, 1);
+      finishOnline(activity.id, id, true);
+      assert.equal(read().students[0].tickets, 2);
+      assert.equal(read().gifts[0].stock, 2);
+      const next = uuid();
+      drawOnline(activity.id, next, 1);
+      finishOnline(activity.id, next, false);
+      finishOnline(activity.id, next, false);
+    } else {
+      assert.equal(read().students[0].tickets, 0);
+      const r: Round = {
+        id: uuid(),
+        studentId: student,
+        sequence: 1,
+        prize,
+        drawnAt: new Date().toISOString(),
+        resolvedAt: new Date().toISOString(),
+        outcome: 'won',
+      };
+      const file = {
+        activityId: activity.id,
+        classId,
+        kitId: activity.kitId!,
+        game: activity.game,
+        rounds: [r],
+        format: 'qingsong-classroom-rewards',
+        version: 1,
+        exportedAt: r.drawnAt,
+      } as const;
+      for (let i = 0; i < 2; i++) importRounds({ ...file, rounds: [r] }, true);
+      run({ type: 'close', id: activity.id });
+    }
+    assert.equal(read().gifts[0].stock, 1);
+    assert.equal(read().students[0].tickets, 1);
+    assert.deepEqual(db.pragma('foreign_key_check'), []);
+  });
+scenario('已兑换最后一件后不再允许抽中，撤销浇灌后负数自动抵扣', () => {
+  const { read, water, classId, student, run } = setup();
+  const prize = { id: 'last', kind: 'physical' as const, name: '最后一支笔', tier: 'gold' as const };
+  const a = createActivity({
+    classId,
+    participantIds: [student],
+    name: '本场',
+    id: uuid(),
+    date: today(),
+    source: 'online',
+    game: 'wheel',
+    reason: '',
+    passes: 1,
+    pool: { ...defaultPool(), prizes: [{ ...prize, quantity: 1 }] },
+  });
+  run({ type: 'settings', rules: { ...read().rules, offers: { last: 0 } } });
+  water(3);
+  water(2);
+  const original = read().entries[0];
+  run({ type: 'exchange', student, id: 'last', name: prize.name, price: 5, immediate: true });
+  assert.throws(() => drawOnline(a.id, uuid(), 0), /库存不足/);
+  run({ type: 'undo', id: original.id });
+  assert.equal(read().students[0].balance, -2);
+  water(3);
+  assert.equal(read().students[0].balance, 1);
+  assert.equal(read().gifts[0].stock, 0);
+});
