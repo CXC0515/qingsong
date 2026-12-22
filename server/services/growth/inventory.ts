@@ -48,7 +48,7 @@ export function ticketCount(classId: string, student: string) {
     db
       .prepare(
         `SELECT count(*) n FROM growth_orders o JOIN growth_seasons s ON s.id=o.season
-    WHERE s.owner=? AND s.classId=? AND o.student=? AND o.kind='ticket' AND o.used IS NULL AND o.held IS NULL`,
+    WHERE s.owner=? AND s.classId=? AND s.snapshot IS NULL AND o.student=? AND o.kind='ticket' AND o.used IS NULL AND o.held IS NULL`,
       )
       .get(owner(), classId, student) as { n: number }
   ).n;
@@ -58,7 +58,7 @@ function reserve(classId: string, student: string, hold: string, count: number) 
     .prepare(
       `UPDATE growth_orders SET held=? WHERE id IN (
     SELECT o.id FROM growth_orders o JOIN growth_seasons s ON s.id=o.season
-    WHERE s.owner=? AND s.classId=? AND o.student=? AND o.kind='ticket' AND o.used IS NULL AND o.held IS NULL
+    WHERE s.owner=? AND s.classId=? AND s.snapshot IS NULL AND o.student=? AND o.kind='ticket' AND o.used IS NULL AND o.held IS NULL
     ORDER BY o.created LIMIT ?)`,
     )
     .run(hold, owner(), classId, student, count);

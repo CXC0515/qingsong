@@ -1,6 +1,5 @@
 import { GlassButton, GlassSegments  } from '../../components/glass/Glass';
 import { WorkspaceToolbar } from '../../components/WorkspaceUI';
-import ClassPicker from '../../components/ClassPicker';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -89,7 +88,6 @@ export default function DiagnosisWorkspace({
     <div className="space-y-5 animate-fade-in" id="diagnosis-workspace-page">
       <WorkspaceToolbar label="诊断工作区">
         <GlassSegments label="诊断页面" value={activeTab} options={tabs.map(tab=>({value:tab.id,label:<><tab.icon className="w-4 h-4"/>{tab.label}</>}))} onChange={setActiveTab}/>
-        <ClassPicker classes={activeClasses} value={selectedClass?.id??''} onChange={onSelectClass} label="诊断班级"/>
       </WorkspaceToolbar>
 
       {activeTab === 'class' && (

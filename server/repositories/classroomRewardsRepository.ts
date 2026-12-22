@@ -86,13 +86,13 @@ export const rewardStore = {
   rewards(field: 'activity' | 'student' | 'reward', id: string): Reward[] {
     getWorkspaceContext();
     const column = { activity: 'a.id', student: 'r.student_id', reward: 'r.round_id' }[field];
-    const rows = db.prepare(`SELECT r.*, a.snapshot_json AS activity_json, o.snapshot_json AS round_json,
+    const rows = db.prepare(`SELECT r.*, EXISTS(SELECT 1 FROM expired_rewards WHERE id=r.round_id) expired, a.snapshot_json AS activity_json, o.snapshot_json AS round_json,
       COALESCE((SELECT json_group_array(json_object('id',e.id,'action',e.action,'actor',e.actor,'at',e.occurred_at,'note',e.note)
       ORDER BY e.rowid) FROM classroom_reward_events e WHERE e.reward_id=r.round_id), '[]') AS events_json
       FROM classroom_rewards r JOIN classroom_reward_rounds o ON o.id=r.round_id
       JOIN classroom_reward_activities a ON a.id=o.activity_id WHERE a.owner_id=? AND ${column}=?
       ORDER BY json_extract(o.snapshot_json, '$.drawnAt') DESC, o.rowid DESC`).all(getWorkspaceContext().userId,id) as Array<{
-        round_id: string; student_id: string; admitted_at: string; admitted_by: string; state: Reward['state'];
+        round_id: string; student_id: string; admitted_at: string; admitted_by: string; state: Reward['state'];expired:number;
         activity_json: string; round_json: string; events_json: string;
       }>;
     return rows.map(row => {
@@ -102,7 +102,7 @@ export const rewardStore = {
         id: row.round_id, activityId: activity.id, activityName: activity.name, className: activity.className,
         studentId: row.student_id, studentName: activity.participants.find(student => student.id === row.student_id)!.name,
         prize: round.prize, drawnAt: round.drawnAt, admittedAt: row.admitted_at, admittedBy: row.admitted_by,
-        state: row.state, events: parse(row.events_json),
+        state: row.state, ...(row.expired&&row.state==='pending'?{expired:true}:{}), events: parse(row.events_json),
       };
     });
   },

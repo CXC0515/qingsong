@@ -47,9 +47,16 @@ const recordContexts = () => {
   return new Map(rows.map(row=>[row.task_id,{projectKey:row.project_key,currentProjectLabel:labels.get(row.project_key),...(row.lesson_json?{lessonSnapshot:JSON.parse(row.lesson_json)}:{})}]));
 };
 const asListItem = (detail: TaskDetail,contexts?:Map<string,RecordContext>): TaskListItem => ({...detail.task,counts:detail.counts,...contexts?.get(detail.task.id)});
+import {teacherClasses} from '../../repositories/rosterRepository';
+export function requireTeachingDate(classId:string,date:string){
+ const term=teacherClasses().get(classId);
+ if(term&&(term.state!=='active'||date<term.start||date>term.end))fail('TASK_NOT_WRITABLE',409,'该班级或日期不在当前任教学期内，本次未保存，请核对班级和日期。');
+}
 const roster = (input: CreateTaskInput) => {
   const db = getRosterDatabase();
   const schoolClass = db.prepare('SELECT id,name FROM classes WHERE id=?').get(input.classId) as {id:string;name:string} | undefined;
+  const term=teacherClasses().get(input.classId);
+  if(term&&schoolClass){requireTeachingDate(input.classId,input.checkDate);schoolClass.name=term.name}
   if (!schoolClass) fail('CLASS_NOT_FOUND',404,'找不到班级，任务未创建，请重新选择班级。');
   const rows = db.prepare("SELECT m.id AS membershipId,m.student_id AS studentId,s.name,m.student_no AS studentNo,m.status AS enrollmentStatus FROM class_memberships m JOIN students s ON s.id=m.student_id WHERE m.class_id=? AND m.status IN ('active','suspended') ORDER BY m.student_no,m.id").all(input.classId) as Omit<PreviewStudent,'included'>[];
   const excluded = new Set(input.excludedStudentIds ?? []);
@@ -93,7 +100,8 @@ export const listClassroomTasks = (filter: TaskListFilter = {}) => {
 };
 export const classroomTaskSummary = (classId?:string) => {
   const contexts=recordContexts();
-  const tasks = listTaskDetails().filter(({task}) => task.lifecycle === 'active' && (!classId || task.classId === classId)).map(detail=>asListItem(detail,contexts));
+  const scope=teacherClasses();
+  const tasks = listTaskDetails().filter(({task})=>{const t=scope.get(task.classId);return !t||(t.state==='active'&&t.start<=task.checkDate&&task.checkDate<=t.end)}).filter(({task}) => task.lifecycle === 'active' && (!classId || task.classId === classId)).map(detail=>asListItem(detail,contexts));
   return {tasks,negative:tasks.reduce((total,task) => total+task.counts.negative,0),unrecorded:tasks.reduce((total,task) => total+task.counts.unrecorded,0)};
 };
 export const studentClassroomTasks = (studentId:string) => {
@@ -141,6 +149,7 @@ export const applyClassroomOperation = (taskId:string,input:OperationInput):Oper
   const hash = fingerprint({taskId,input:request,actorUserId:context.userId});
   const previous = replay(input.operationId,hash,taskId); if (previous) return previous as OperationResult;
   const detail = requireTask(taskId); const task = {...detail.task}; const now = new Date().toISOString();
+  requireTeachingDate(task.classId,task.checkDate);
   const taskLevel = input.kind === 'metadata' || input.kind === 'lifecycle';
   if (taskLevel && (input.members || input.participantId || input.studentId)) fail('INVALID_TASK_OPERATION',400);
   if (task.lifecycle !== 'active' && input.kind !== 'lifecycle') fail('TASK_NOT_WRITABLE',409,'任务已结束或归档，本次未保存，请先恢复任务。');
@@ -253,7 +262,7 @@ export const resolveLesson = (input:{scheduleItemId?:string;classId:string;check
   const row=getRosterDatabase().prepare("SELECT s.*,c.name AS current_class_name FROM schedule_items s JOIN classes c ON c.id=s.class_id WHERE s.id=? AND s.scope='teacher' AND s.item_type='class' AND c.status='active'").get(input.scheduleItemId) as {class_id:string;current_class_name:string;title:string;period:number;time_text:string;day:number}|undefined;
   const day=new Date(input.checkDate+'T00:00:00Z').getUTCDay()||7;
   if(!row||row.class_id!==input.classId||row.day!==day)fail('LESSON_CHANGED',409,'课表或班级已变化，本次未保存。请重新选择课程；原记录可从历史查看。');
-  return {scheduleItemId:input.scheduleItemId,checkDate:input.checkDate,classId:input.classId,className:row!.current_class_name,title:row!.title,period:row!.period,time:row!.time_text};
+  return {scheduleItemId:input.scheduleItemId,checkDate:input.checkDate,classId:input.classId,className:teacherClasses().get(input.classId)?.name??row!.current_class_name,title:row!.title,period:row!.period,time:row!.time_text};
 };
 const quickBinding=(input:QuickContextInput,round:number,participants:PreviewStudent[],lessonSnapshot?:LessonSnapshot)=>({classId:input.classId,projectKey:input.projectKey,checkDate:input.checkDate,round,participants,...(lessonSnapshot?{lessonSnapshot}:{})});
 export const readQuickContext = (input: QuickContextInput): QuickContext => taskTransaction(() => {

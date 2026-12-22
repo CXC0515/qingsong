@@ -1,3 +1,4 @@
+import {db as rosterDb} from '../growth/ledger';
 import {availablePool,adjust,registerDraw,lockResources,settleResources} from '../growth/inventory';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
@@ -183,6 +184,7 @@ export function changeReward(rewardId: string, operationId: string, action: Rewa
   return store.transaction(() => {
     const reward = store.rewards('reward', rewardId)[0];
     if (!reward) throw new RewardError(404, '当前工作区找不到这笔奖励。');
+    if(rosterDb.prepare('SELECT 1 FROM expired_rewards WHERE id=?').get(rewardId))throw new RewardError(409,'本学期已结束，电子券已失效，未更改记录。');
     const actor = getWorkspaceContext().userId;
     const existing = store.event(operationId);
     if (existing) {

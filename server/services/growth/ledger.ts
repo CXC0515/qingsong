@@ -38,6 +38,10 @@ export function current(classId: string): Season {
     db
       .prepare('SELECT * FROM growth_seasons WHERE owner=? AND classId=? AND snapshot IS NULL')
       .get(owner(), classId) as Season;
+  const teaching = db
+    .prepare('SELECT state FROM teaching_terms WHERE owner=? AND classId=? ORDER BY term DESC LIMIT 1')
+    .get(owner(), classId) as { state: string };
+  ensure(!teaching || teaching.state === 'active', '本班已归档，请先在学期管理恢复');
   const active = read();
   if (active) return active;
   const school = db.prepare('SELECT term FROM classes WHERE id=?').get(classId) as { term: string };
@@ -72,9 +76,9 @@ export function behaviorPoints(e: BehaviorEvent) {
     const old = db
       .prepare(
         `SELECT l.* FROM growth_ledger l JOIN growth_seasons s ON s.id=l.season
-      WHERE source='behavior' AND ref=? AND s.snapshot IS NULL AND s.classId=?`,
+      WHERE source='behavior' AND ref=? AND s.snapshot IS NULL AND s.classId=? AND s.owner=?`,
       )
-      .get(e.targetId, e.classId) as { season: string; amount: number; label: string };
+      .get(e.targetId, e.classId, owner()) as { season: string; amount: number; label: string };
     if (old) post(old.season, e.studentId, 'retract', e.targetId, '撤销' + old.label, -old.amount);
     return;
   }
@@ -100,9 +104,9 @@ export function studyPoints(detail: TaskDetail, operation: string) {
     const prior = db
       .prepare(
         `SELECT l.season,l.rate,sum(l.amount) credited FROM growth_ledger l
-      JOIN growth_seasons s ON s.id=l.season WHERE source=? AND s.classId=? AND s.snapshot IS NULL GROUP BY l.season`,
+      JOIN growth_seasons s ON s.id=l.season WHERE source=? AND s.classId=? AND s.owner=? AND s.snapshot IS NULL GROUP BY l.season`,
       )
-      .get(key, task.classId) as { season: string; rate: number; credited: number };
+      .get(key, task.classId, owner()) as { season: string; rate: number; credited: number };
     if (!prior && e.kind !== 'initial') continue;
     const score = prior?.rate ?? rate;
     const delta = (p.included && !p.exempt && p.firstResult === 'positive' ? score : 0) - (prior?.credited || 0);

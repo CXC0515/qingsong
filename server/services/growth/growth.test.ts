@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defaultPool, type Round } from '../../../src/domain/classroomRewards';
+import { frames } from '../../../src/domain/growthFrames';
 import { stageOf } from '../../../src/domain/growth';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'qs-growth-'));
@@ -13,6 +14,7 @@ const { runWithWorkspace, createWorkspaceContext } = await import('../../context
 const { closeRosterDatabase } = await import('../../database/rosterDatabase');
 const { createStudent, createClass } = await import('../../repositories/rosterRepository');
 const { readGrowth, writeGrowth, writeSchema } = await import('./service');
+const { changeTerm, restoreTerm } = await import('./calendar');
 const { today, db } = await import('./ledger');
 const { recordBehavior } = await import('../classroom/classroomBehaviorService');
 const { readQuickContext, recordQuick, applyClassroomOperation } = await import('../classroom/classroomTaskService');
@@ -118,7 +120,9 @@ scenario('七阶段、撤销、归档和跨学期旧请求', () => {
   water(1);
   const old = read();
   const undo = request({ type: 'undo', id: old.entries[0].id });
-  run({ type: 'season', name: '春季' });
+  const plan = { year: 2026, half: 2 as const, start: '2027-02-01', end: '2027-06-30', selected: [classId], names: {} };
+  const { token } = changeTerm(plan);
+  changeTerm({ ...plan, token, operation: uuid() });
   assert.throws(() => writeGrowth(undo));
   assert.equal(read().students[0].total, 0);
   assert.equal(readGrowth(classId, old.season).students[0].total, 35);
@@ -232,4 +236,106 @@ scenario('已兑换最后一件后不再允许抽中，撤销浇灌后负数自�
   water(3);
   assert.equal(read().students[0].balance, 1);
   assert.equal(read().gifts[0].stock, 0);
+});
+scenario('统一换期、数据变化、重试、电子券失效、实物保留和恢复', (space) => {
+  const a = setup(),
+    b = setup();
+  a.water(30);
+  a.ticket();
+  for (const kind of ['voucher', 'physical'] as const) {
+    a.run({ type: 'add', name: kind, kind, amount: 1, exclusive: false, tier: 0 });
+    const gift = a.read().gifts.find((x) => x.name === kind)!;
+    a.run({ type: 'exchange', id: gift.id, name: gift.name, price: 5, immediate: false, student: a.student });
+  }
+  const plan = {
+    year: 2026,
+    half: 2 as const,
+    start: '2027-02-01',
+    end: '2027-06-30',
+    selected: [a.classId],
+    names: {},
+  };
+  const old = changeTerm(plan);
+  a.water(2);
+  assert.throws(() => changeTerm({ ...plan, operation: uuid(), token: old.token }), /预览/);
+  const request = { ...plan, operation: uuid(), token: changeTerm(plan).token };
+  assert.deepEqual(changeTerm(request), changeTerm(request));
+  const view = a.read();
+  assert.equal(view.students[0].tickets, 0);
+  assert.equal(view.students[0].balance, 0);
+  const receive = (kind: string) =>
+    a.run({ type: 'receive', ids: [view.orders.find((o) => o.kind === kind)!.id], draw: false });
+  assert.throws(() => receive('voucher'));
+  receive('physical');
+  assert.throws(b.read);
+  restoreTerm(b.classId);
+  assert.equal(b.read().students[0].total, 0);
+  const second = { ...plan, year: 2027, half: 1 as const, start: '2027-09-01', end: '2028-01-01' };
+  assert.equal(changeTerm(second).rows[0].grade, '四年级');
+  runWithWorkspace(createWorkspaceContext('teacher-other', space, 'teacher'), () =>
+    assert.equal(a.read().history.length, 0),
+  );
+});
+scenario('转班封存旧树，新班从零开始，已转出学生不能再浇灌', () => {
+  const a = setup(),
+    b = setup();
+  a.water(7);
+  const { student } = a;
+  const change = db.transaction(() => {
+    db.prepare("UPDATE class_memberships SET status='transferred',left_at=? WHERE student_id=?").run(
+      new Date().toISOString(),
+      student,
+    );
+    db.prepare(
+      "INSERT INTO class_memberships(id,student_id,class_id,student_no,status,joined_at) VALUES(?,?,?,'02','active',?)",
+    ).run(uuid(), student, b.classId, new Date().toISOString());
+  });
+  change();
+  assert.equal(a.read().departures?.[0].total, 7);
+  assert.equal(b.read().students.find((s) => s.id === student)?.balance, 0);
+  assert.throws(() => a.water(1));
+});
+scenario('升年级、毕业、旧日期不可写、恢复不重开原账', () => {
+  const a = setup(),
+    b = setup();
+  db.prepare("UPDATE classes SET grade='七年级',term='2026 秋季',name='七年级二班' WHERE id=?").run(a.classId);
+  db.prepare("UPDATE classes SET grade='九年级',term='2026 秋季' WHERE id=?").run(b.classId);
+  const plan = {
+    year: 2027,
+    half: 1 as const,
+    start: '2027-09-01',
+    end: '2028-01-31',
+    selected: [a.classId, b.classId],
+    names: {},
+  };
+  const { rows, token } = changeTerm(plan);
+  assert.equal(rows[0].name, '八年级二班');
+  assert.equal(rows[1].state, 'graduated');
+  changeTerm({ ...plan, operation: uuid(), token });
+  assert.throws(() => restoreTerm(b.classId));
+  assert.throws(() =>
+    recordBehavior({
+      classId: a.classId,
+      studentId: a.student,
+      kind: 'participation',
+      note: '',
+      operationId: uuid(),
+      occurredDate: '2026-12-15',
+    }),
+  );
+  assert.equal(a.read().entries.length, 0);
+});
+scenario('回放沿用固定座位，兑换只扣余额，规则变化按发生顺序，读取不产生流水', () => {
+  const a = setup();
+  a.water(6);
+  a.ticket();
+  a.run({ type: 'settings', rules: { ...a.read().rules, levels: [0, 1, 7, 15, 35, 70, 120] } });
+  const before = a.read();
+  const replay = frames(before);
+  assert.equal(replay.length, 4);
+  assert.equal(replay[2].students[0].total, 6);
+  assert.equal(replay[2].students[0].balance, 1);
+  assert.equal(stageOf(replay[2].rules, 6), 2);
+  assert.equal(stageOf(replay[3].rules, 6), 1);
+  assert.deepEqual(a.read().entries, before.entries);
 });

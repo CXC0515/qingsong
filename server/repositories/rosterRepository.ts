@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {getOptionalWorkspaceContext} from '../context/workspaceContext';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { CommitteeAssignment, CommitteeRole, EnrollmentStatus, RosterSnapshot, RosterStudent, SchoolClass, Student } from '../../src/domain/types';
@@ -74,6 +75,12 @@ const database = getRosterDatabase();
 
 const isVisibleStatus = (status: EnrollmentStatus) => status === 'active' || status === 'suspended';
 
+export const teacherClasses=()=> {
+ const teacher=getOptionalWorkspaceContext()?.userId;
+ if(!teacher) return new Map<string,{name:string;grade:string;term:string;state:string;start:string;end:string}>();
+ const rows=database.prepare(`SELECT t.classId,t.name,t.grade,a.name term,t.state,a.start,a.end FROM teaching_terms t JOIN academic_terms a ON a.id=t.term AND a.owner=t.owner WHERE t.owner=? ORDER BY t.term`).all(teacher) as {classId:string;name:string;grade:string;term:string;state:string;start:string;end:string}[];
+ return new Map(rows.map(r=>[r.classId,r]));
+};
 const getClassRow = (classId: string) => database.prepare('SELECT * FROM classes WHERE id = ?').get(classId) as ClassRow | undefined;
 
 const toClassView = (row: ClassRow): SchoolClass => ({
@@ -163,6 +170,8 @@ const listJoinedStudents = (classId?: string, includeInactive = false, studentId
     const key = `${item.classId}:${item.studentId}`;
     rolesByMembership.set(key, [...(rolesByMembership.get(key) ?? []), item.roleId]);
   });
+  const scoped=teacherClasses();
+  for(const row of rows) row.class_name=scoped.get(row.class_id)?.name??row.class_name;
   return rows.map(row => toRosterStudent(summaryOnly?{...row,profile_json:'{}'}:row, rolesByMembership.get(`${row.class_id}:${row.student_id}`) ?? []));
 };
 
@@ -300,7 +309,8 @@ export const replaceClassCommitteeAssignments = (classId: string, assignments: O
 
 export const listClasses = () => {
   const rows = database.prepare('SELECT * FROM classes ORDER BY created_at, rowid').all() as ClassRow[];
-  return rows.map(toClassView);
+  const map=teacherClasses();
+  return rows.map(r=>{const c=toClassView(r),t=map.get(r.id);return t?{...c,name:t.name,grade:t.grade,term:t.term,teachingState:t.state,status:t.state==='active'?c.status:'archived' as const}:c});
 };
 
 export const createClass = (input: Omit<SchoolClass, 'id' | 'studentCount'>) => {
@@ -350,6 +360,11 @@ export const updateClass = (classId: string, patch: Partial<SchoolClass>) => {
 
   try {
     database.transaction(() => {
+      const scoped=teacherClasses().get(classId);
+      if(scoped){
+        database.prepare('UPDATE teaching_terms SET name=?,grade=? WHERE owner=? AND classId=? AND term=(SELECT max(term) FROM teaching_terms WHERE owner=? AND classId=?)').run(patch.name??scoped.name,patch.grade??scoped.grade,getOptionalWorkspaceContext()!.userId,classId,getOptionalWorkspaceContext()!.userId,classId);
+        patch={...patch,name:undefined,grade:undefined,term:undefined};
+      }
       const updates = fieldMap.filter(([key]) => patch[key] !== undefined);
       if (updates.length) {
         const values = updates.map(([key]) => patch[key] as string);
@@ -362,7 +377,7 @@ export const updateClass = (classId: string, patch: Partial<SchoolClass>) => {
     if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) throw new Error('DUPLICATE_CLASS');
     throw error;
   }
-  return toClassView(getClassRow(classId)!);
+  return listClasses().find(c=>c.id===classId)!;
 };
 
 export const toggleClassArchive = (classId: string) => {
@@ -370,7 +385,7 @@ export const toggleClassArchive = (classId: string) => {
   if (!row) return null;
   database.prepare('UPDATE classes SET status = ?, updated_at = ? WHERE id = ?')
     .run(row.status === 'active' ? 'archived' : 'active', new Date().toISOString(), classId);
-  return toClassView(getClassRow(classId)!);
+  return listClasses().find(c=>c.id===classId)!;
 };
 
 export const listStudents = (classId?: string, includeInactive = false) => listJoinedStudents(classId, includeInactive);

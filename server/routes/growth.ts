@@ -1,3 +1,4 @@
+import { calendar, changeTerm, restoreTerm, transition } from '../services/growth/calendar';
 import { Router, type RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { idSchema } from '../schemas/classroomRewards';
@@ -8,6 +9,15 @@ import { RewardError } from '../services/classroom/classroomRewardsService';
 const router = Router();
 const handle: RequestHandler = (req, res, next) => {
   try {
+    if (req.path === '/academic-calendar') {
+      res.set('Cache-Control', 'no-store');
+      if (req.method === 'GET') res.json(calendar());
+      else if (req.body?.restore) {
+        restoreTerm(idSchema.parse(req.body.restore));
+        res.json({ saved: true });
+      } else res.json(changeTerm(transition.parse(req.body)));
+      return;
+    }
     if (req.method === 'POST') {
       writeGrowth(writeSchema.parse(req.body));
       res.json({ saved: true });
@@ -44,6 +54,8 @@ router.get('/growth/rules', (req, res, next) => {
     else next(error);
   }
 });
+router.get('/academic-calendar', handle);
+router.post('/academic-calendar', handle);
 router.get('/growth', handle);
 router.post('/growth', handle);
 export default router;

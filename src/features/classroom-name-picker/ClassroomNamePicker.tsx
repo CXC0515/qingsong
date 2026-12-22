@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { GlassButton } from '../../components/glass/Glass';
 import type { RosterStudent, SchoolClass } from '../../domain/types';
@@ -10,7 +10,7 @@ import { Picker } from './Picker';
 export default function ClassroomNamePicker({ classes, students, initialClassId, identityKey, onBack }: {
   classes: SchoolClass[]; students: RosterStudent[]; initialClassId: string; identityKey: string; onBack: () => void;
 }) {
-  const [classId, setClassId] = useState(initialClassId);
+  const classId=initialClassId;
   const activeClasses = classes.filter(item => item.status === 'active');
   const selected = activeClasses.find(item => item.id === classId) ?? activeClasses[0];
   const roster = useMemo(() => students.filter(student => student.classId === selected?.id && student.enrollmentStatus === 'active')
@@ -35,10 +35,7 @@ export default function ClassroomNamePicker({ classes, students, initialClassId,
         <GlassButton aria-label="返回课堂工具箱" onClick={onBack}><ArrowLeft size={18} aria-hidden /></GlassButton>
         <h1>随机点名</h1>
       </div>
-      <select aria-label="班级" value={selected?.id ?? ''} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
-        {!activeClasses.length && <option value="">暂无可选班级</option>}
-        {activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
+      <strong>{selected?.name}</strong>
     </div>
     {selected && roster.length > 0
       ? <Picker key={JSON.stringify([identityKey, selected.id])} students={roster} className={selected.name}

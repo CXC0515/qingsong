@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {teacherClasses} from './rosterRepository';
 import { createHash, randomUUID } from 'node:crypto';
 import { ReminderRecurrence, ScheduleItem, SchedulePeriod, TimerReminder } from '../../src/domain/types';
 import { getRosterDatabase } from '../database/rosterDatabase';
@@ -36,7 +37,12 @@ const toReminder = (row: ReminderRow): TimerReminder => ({
   seriesId: row.series_id ?? undefined, occurrenceNumber: row.occurrence_number, generatedFromId: row.generated_from_id ?? undefined
 });
 
-export const listScheduleItems = () => (database.prepare('SELECT * FROM schedule_items ORDER BY day, period, created_at').all() as ScheduleRow[]).map(toSchedule);
+export const listScheduleItems = () => {
+ const scope=teacherClasses();
+ return (database.prepare('SELECT * FROM schedule_items ORDER BY day, period, created_at').all() as ScheduleRow[])
+ .filter(r=>!r.class_id||!scope.has(r.class_id)||scope.get(r.class_id)?.state==='active')
+ .map(r=>toSchedule({...r,class_name:scope.get(r.class_id??'')?.name??r.class_name}));
+};
 export const listReminders = () => (database.prepare("SELECT * FROM timer_reminders ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END, important DESC, urgent DESC, sort_order, COALESCE(due_at, updated_at), created_at").all() as ReminderRow[]).map(toReminder);
 export const listSchedulePeriods = (): SchedulePeriod[] => (database.prepare('SELECT * FROM schedule_periods ORDER BY period').all() as PeriodRow[]).map(row => ({ period: row.period, label: row.label, startTime: row.start_time, endTime: row.end_time }));
 

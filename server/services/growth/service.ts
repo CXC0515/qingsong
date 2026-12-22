@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GrowthView, GrowthRules, Receipt, Entry } from '../../../src/domain/growth';
 import { getClassroomLayout } from '../../repositories/classroomRepository';
-import { listStudents } from '../../repositories/rosterRepository';
+import { listStudents, listClasses } from '../../repositories/rosterRepository';
 import { idSchema, nameSchema } from '../../schemas/classroomRewards';
 import { listRecordProjects } from '../classroom/classroomTaskService';
 import { changeReward } from '../classroom/classroomRewardsService';
-import { current, db, ensure, now, post, owner, newSeason, type Season } from './ledger';
+import { current, db, ensure, now, post, owner, type Season } from './ledger';
 import { adjust, gifts, saveGift, closeKit } from './inventory';
 
 const integer = z.number().int().min(0).max(99999);
@@ -30,7 +30,7 @@ const command = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('undo'), id: idSchema }),
   z.object({ type: z.literal('settings'), rules: rulesSchema }),
-  z.object({ type: z.literal('season'), name: nameSchema }),
+
   z.object({
     type: z.literal('stock'),
     id: idSchema,
@@ -72,7 +72,7 @@ function roster(s: Season) {
   const tickets = db
     .prepare(
       `SELECT student,count(*) n FROM growth_orders o JOIN growth_seasons s ON o.season=s.id
-    WHERE s.owner=? AND s.classId=? AND o.kind='ticket' AND o.held IS NULL AND o.used IS NULL GROUP BY student`,
+    WHERE s.owner=? AND s.classId=? AND s.snapshot IS NULL AND o.kind='ticket' AND o.held IS NULL AND o.used IS NULL GROUP BY student`,
     )
     .all(owner(), s.classId) as { student: string; n: number }[];
   const students = listStudents(s.classId)
@@ -94,13 +94,13 @@ function roster(s: Season) {
 function receipts(s: Season): Receipt[] {
   const orders = db
     .prepare(
-      `SELECT o.* FROM growth_orders o JOIN growth_seasons s ON o.season=s.id
+      `SELECT o.*, (s.snapshot IS NOT NULL AND o.kind!='physical' AND o.used IS NULL) expired FROM growth_orders o JOIN growth_seasons s ON o.season=s.id
     WHERE s.owner=? AND s.classId=? ORDER BY o.rowid DESC`,
     )
     .all(owner(), s.classId) as Receipt[];
   const wins = db
     .prepare(
-      `SELECT r.round_id id,r.student_id student,a.id activity,r.admitted_at created,
+      `SELECT r.round_id id,EXISTS(SELECT 1 FROM expired_rewards WHERE id=r.round_id) expired,r.student_id student,a.id activity,r.admitted_at created,
     json_extract(t.snapshot_json,'$.prize.id') prize,json_extract(t.snapshot_json,'$.prize.name') name,
     json_extract(t.snapshot_json,'$.prize.kind') kind,0 price,NULL held,'' season,
     CASE WHEN r.state='redeemed' THEN r.admitted_at END used,
@@ -113,11 +113,14 @@ function receipts(s: Season): Receipt[] {
   return [...orders, ...wins].sort((a, b) => b.created.localeCompare(a.created));
 }
 export function activeClass(classId: string) {
-  ensure(db.prepare("SELECT 1 FROM classes WHERE id=? AND status='active'").get(classId), '请选择在用班级');
+  ensure(
+    listClasses().some((c) => c.id === classId && c.status === 'active'),
+    '请选择在用班级',
+  );
 }
 export function readGrowth(classId: string, archive?: string, projection = false): GrowthView {
   return db.transaction(() => {
-    activeClass(classId);
+    if (!archive) activeClass(classId);
     const s = archive
       ? (db
           .prepare('SELECT * FROM growth_seasons WHERE owner=? AND classId=? AND id=? AND snapshot IS NOT NULL')
@@ -145,6 +148,24 @@ export function readGrowth(classId: string, archive?: string, projection = false
         'SELECT id,name FROM growth_seasons WHERE owner=? AND classId=? AND snapshot IS NOT NULL ORDER BY rowid DESC',
       )
       .all(owner(), classId);
+    const trees = (
+      db
+        .prepare(
+          'SELECT id,classId,name,config,snapshot FROM growth_seasons WHERE owner=? AND snapshot IS NOT NULL ORDER BY rowid',
+        )
+        .all(owner()) as (Season & { snapshot: string })[]
+    ).flatMap((row) => {
+      const snap = JSON.parse(row.snapshot);
+      const levels = JSON.parse(row.config).levels as number[];
+      return (snap.students as GrowthView['students']).map((p) => ({
+        season: row.id,
+        cls: row.classId,
+        student: p.id,
+        name: row.name,
+        total: p.total,
+        stage: Math.max(0, levels.filter((x) => p.total >= x).length - 1),
+      }));
+    });
     const entries = db.prepare('SELECT * FROM growth_ledger WHERE season=? ORDER BY rowid DESC').all(s.id) as Entry[];
     const offline = db
       .prepare(
@@ -159,10 +180,21 @@ export function readGrowth(classId: string, archive?: string, projection = false
       revision: s.revision,
       rules: JSON.parse(s.config),
       history,
+      trees,
+      versions: (
+        db.prepare('SELECT * FROM growth_rule_versions WHERE season=? ORDER BY rowid').all(s.id) as {
+          created: string;
+          config: string;
+          position: number;
+        }[]
+      ).map((r) => ({ ...r, config: JSON.parse(r.config) })),
+      departures: db
+        .prepare('SELECT * FROM growth_departures WHERE season=? ORDER BY rowid')
+        .all(s.id) as GrowthView['departures'],
       entries,
       ...(s.snapshot ? JSON.parse(s.snapshot) : { ...roster(s), orders: receipts(s) }),
-      projects: listRecordProjects(),
-      gifts: gifts(classId),
+      projects: archive ? [] : listRecordProjects(),
+      gifts: archive ? [] : gifts(classId),
       offline,
     };
   })();
@@ -210,6 +242,7 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
             row && !db.prepare("SELECT 1 FROM growth_ledger WHERE source='undo' AND ref=?").get(c.id),
             '浇灌不存在或已经撤销',
           );
+          pupil(row.student);
           post(s.id, row.student, 'undo', c.id, '撤销' + row.label, -row.amount);
           break;
         }
@@ -217,15 +250,6 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
           Object.assign(config, c.rules);
           update();
           break;
-        case 'season': {
-          const snap = {
-            ...roster(s),
-            orders: receipts(s).filter((o) => o.season === s.id || (o.activity && o.created >= s.start)),
-          };
-          db.prepare('UPDATE growth_seasons SET snapshot=? WHERE id=?').run(JSON.stringify(snap), s.id);
-          newSeason(classId, c.name, s.config);
-          break;
-        }
         case 'add': {
           const id = randomUUID();
           saveGift(
@@ -273,7 +297,7 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
           const all = receipts(s);
           for (const id of new Set(c.ids)) {
             const item = all.find((o) => o.id === id && !!o.activity === c.draw);
-            ensure(item && !item.used && item.kind !== 'ticket', '奖品状态已变化');
+            ensure(item && !item.expired && !item.used && item.kind !== 'ticket', '奖品状态已变化');
             if (item.activity) changeReward(item.id, randomUUID(), 'redeem', '', item.last ?? null);
             else db.prepare('UPDATE growth_orders SET used=? WHERE id=?').run(now(), id);
           }

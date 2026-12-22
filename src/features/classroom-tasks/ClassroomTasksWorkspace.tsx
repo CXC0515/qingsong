@@ -83,7 +83,7 @@ export default function ClassroomTasksWorkspace({ students, classes, initialClas
       {initialTaskId ? <h2 className="text-xl font-bold">课堂任务</h2> : <>
         {tab==='record'&&<GlassSegments label="记录类别" value={project?.category??'study'} options={[{value:'study',label:'学业检查'},{value:'behavior',label:'课堂表现'}]} onChange={category=>{const next=projects.find(p=>p.category===category);return next?selectProject(next):false;}}/>}
         {tab!=='record'&&<h2 className="text-lg font-bold">课堂任务</h2>}
-        <ClassPicker classes={tab==='record'?classes.filter(c=>c.status==='active'):classes} value={classId} allowAll={tab!=='record'} onChange={id=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setClassId(id);if(tab==='record'){if(id!==classId)onClearLesson?.();onSelectClass?.(id);}setOffset(0);}}}/>
+        {tab!=='record'&&<ClassPicker classes={classes} value={classId} allowAll onChange={id=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setClassId(id);setOffset(0);}}}/>}
         {tab==='record'&&<><RecordingDate value={recordDate} onChange={e=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){onClearLesson?.();setRecordDate(e.target.value);}}}/><div ref={setRoundControls} className="qs-round-slot flex shrink-0 items-center"/></>}
         <nav className="qs-record-tabs" aria-label="课堂记录页面">{([['record','记录'],['followup','待跟进'],['history','历史']] as const).map(([value,label])=><button key={value} aria-pressed={tab===value} className="qs-record-tab" onClick={()=>{if(window.dispatchEvent(new Event('classroom-task-before-leave',{cancelable:true}))){setTab(value);setOffset(0);}}}>{label}</button>)}</nav>
       </>}

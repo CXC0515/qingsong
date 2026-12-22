@@ -212,7 +212,13 @@ export default function App() {
   };
   const selectRecordingClass=(id:string)=>{
     if(!canLeaveTask())return;
+    if(id!==selectedClassId&&!window.dispatchEvent(new Event('qs-before-class-change',{cancelable:true})))return;
     if(lessonRoute&&id!==lessonRoute.classId)clearLessonRoute();
+    if(id!==selectedClassId){
+      setSelectedStudentId(students.find(s=>s.classId===id)?.id??'');
+      setSeatFocus(undefined);
+      if(rewardTool?.growth)setRewardTool({growth:true});
+    }
     setSelectedClassId(id);
   };
 
@@ -801,7 +807,7 @@ export default function App() {
     >
       {/* Page Router */}
           {activePage === 'classroom-rewards' && (rewardTool?.growth
-            ? <Growth classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil} detail={rewardTool.detail} fromSeats={rewardTool.from==='classroom'}
+            ? <Growth key={selectedClassId} classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil} detail={rewardTool.detail} fromSeats={rewardTool.from==='classroom'}
                 seats={(classId,pupil)=>{if(setActivePage('classroom')){setSelectedClassId(classId);setSeatFocus({classId,pupil});setRewardTool(null)}}}
                 draw={id=>{setSelectedClassId(id);setRewardTool({})}}
                 back={()=>{if(rewardTool.from)setActivePage(rewardTool.from);setRewardTool(null)}}/>
@@ -897,7 +903,7 @@ export default function App() {
           )}
 
           {activePage === 'class-mgmt' && (
-            <ClassManagement
+            <ClassManagement refresh={loadRoster}
               classes={classes}
               students={students}
               committeeRoles={committeeRoles}

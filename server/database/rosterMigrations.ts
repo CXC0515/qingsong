@@ -491,7 +491,8 @@ migrations.push({version:22,sql:`
   CREATE INDEX classroom_reward_event_lookup ON classroom_reward_events (reward_id);
 `});
 
-migrations.push(growthMigration);
+import { calendarMigration } from './calendarMigration';
+migrations.push(growthMigration,calendarMigration);
 export const runRosterMigrations = (database: Database.Database) => {
   const currentVersion = database.pragma('user_version', { simple: true }) as number;
   const pending = migrations.filter(migration => migration.version > currentVersion);

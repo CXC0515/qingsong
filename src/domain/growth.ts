@@ -16,6 +16,7 @@ export const defaults: GrowthRules = {
 export type Pupil = { id: string; name: string; number: string; balance: number; total: number; tickets: number };
 export type Gift = { id: string; name: string; kind: 'physical' | 'voucher' | 'ticket'; scope: string; stock: number };
 export type Receipt = {
+  expired?: boolean;
   id: string;
   student: string;
   prize: string;
@@ -39,6 +40,14 @@ export type Entry = {
   created: string;
 };
 export interface GrowthView {
+  trees?: { season: string; cls: string; student: string; name: string; total: number; stage: number }[];
+  versions?: { created: string; config: GrowthRules; position: number }[];
+  departures?: { student: string; name: string; number: string; total: number; balance: number; created: string }[];
+  className?: string;
+  scores?: { id: string; title: string; score: number; fullScore: number; date: string }[];
+  tasks?: { date: string; title: string }[];
+  closed?: string;
+  schedule?: { day: number; period: number; title: string }[];
   season: string;
   name: string;
   revision: number;

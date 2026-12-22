@@ -4,13 +4,14 @@ import { getRosterDatabase } from '../../database/rosterDatabase';
 import { getWorkspaceContext } from '../../context/workspaceContext';
 import { behaviorEvents, findBehaviorOperation, insertBehaviorEvent } from '../../repositories/classroomBehaviorRepository';
 import type { BehaviorEvent, BehaviorInput, BehaviorRoundContext, BehaviorRounds } from '../../../src/domain/classroomBehavior';
-import { resolveRecordProject, resolveLesson, ClassroomTaskError } from './classroomTaskService';
+import { requireTeachingDate, resolveRecordProject, resolveLesson, ClassroomTaskError } from './classroomTaskService';
 export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDatabase().transaction(()=>{
   const actorUserId=getWorkspaceContext().userId;
   const hash=createHash('sha256').update(JSON.stringify([actorUserId,input.studentId,input.classId,input.kind,input.note,input.occurredDate,input.targetId??null,...(input.scheduleItemId?[input.scheduleItemId]:[]),...((input.round??1)>1?[input.round]:[])])).digest('hex');
   const old=findBehaviorOperation(input.operationId);
   if(old){if(old.fingerprint!==hash)throw new ClassroomTaskError('OPERATION_ID_CONFLICT',409,'这笔编号已用于其他记录，本次未保存，请核对。');return JSON.parse(old.data_json);}
   const db=getRosterDatabase();
+  requireTeachingDate(input.classId,input.occurredDate);
   let name:string; let projectLabel:string;
   if(input.targetId){
     const row=db.prepare('SELECT data_json FROM classroom_behavior_events WHERE id=? AND target_id IS NULL').get(input.targetId) as {data_json:string}|undefined;
@@ -55,6 +56,7 @@ export const newBehaviorRound = (input:BehaviorRoundContext & {operationId:strin
   }
   if(resolveRecordProject(input.kind).category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'这不是表现项目，未新建轮次。');
   if(!db.prepare("SELECT id FROM classes WHERE id=? AND status='active'").get(input.classId))throw new ClassroomTaskError('CLASS_NOT_FOUND',404,'班级当前不可记录，未新建轮次，请检查班级。');
+  requireTeachingDate(input.classId,input.occurredDate);
   resolveLesson({scheduleItemId:input.scheduleItemId,classId:input.classId,checkDate:input.occurredDate});
   const current=behaviorRounds(input);
   if(current.round!==input.basedOn)throw new ClassroomTaskError('ROUND_CHANGED',409,'轮次已被其他窗口更新，本次未新建，请重新读取后核对。');

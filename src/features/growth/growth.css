@@ -673,3 +673,193 @@ dialog .growth,
     color: var(--gro-ink);
   }
 }
+.cal-switch {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  min-width: 0;
+}
+.cal-switch > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  min-height: 32px;
+  padding: 0 12px;
+  color: var(--qs-muted);
+}
+.cal-switch .qs-class-picker {
+  width: 100%;
+  max-width: none;
+}
+.cal-switch .qs-class-picker button {
+  min-height: 44px;
+  padding-inline: 20px 14px;
+  gap: 8px;
+}
+.cal-switch .qs-class-picker button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (min-width: 900px) {
+  .qs-app .qs-topbar:not(:has(.qs-topbar-context:not(:empty))) {
+    display: none;
+  }
+}
+.qs-mobile-account {
+  margin-left: auto;
+}
+.cal-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: 14px;
+}
+.cal-form label,
+.cal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cal-form > label,
+.cal-row {
+  justify-content: space-between;
+}
+.cal-row {
+  border-top: 0.5px solid var(--qs-line);
+  padding-block: 10px;
+}
+.cal-form input:not([type='checkbox']) {
+  background: var(--qs-solid);
+  border: 0.5px solid var(--qs-line);
+  padding: 9px 12px;
+  border-radius: 12px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.cal-form .qs-button,
+.growth .qs-button-host .gro-primary {
+  width: 100%;
+}
+.cal-replay {
+  height: clamp(430px, 60dvh, 700px);
+}
+.cal-track {
+  display: flex;
+  overflow: auto;
+  gap: 10px;
+  scroll-snap-type: x proximity;
+}
+.cal-track > div {
+  min-width: 108px;
+  max-width: 130px;
+  scroll-snap-align: start;
+  text-align: center;
+}
+.cal-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  max-height: 60dvh;
+  overflow: auto;
+}
+[data-meadow='true'] {
+  background: url('../../../docs/assets/growth/spring.png') center/100% 100%;
+  isolation: isolate;
+}
+[data-meadow='true'] button[data-tree] {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+.cal-tree {
+  position: absolute;
+  inset: 0 0 17px;
+}
+.cal-tree > span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  white-space: nowrap;
+  background: #ffffffeb;
+  color: #193b2d;
+  font-weight: 600;
+  font-size: 12px;
+  border-radius: 12px;
+}
+.cal-tree .gro-cone {
+  position: absolute;
+  bottom: 10%;
+  left: 53%;
+  width: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cal-tree {
+    animation: gro-rise 0.25s ease-out;
+  }
+}
+.qs-dialog .qs-dialog-surface > .lg-content {
+  background: color-mix(in srgb, var(--qs-solid) 66%, transparent);
+}
+.qs-dialog .qs-dialog-surface .lg-backdrop {
+  --lg-blur: 12px;
+}
+.qs-dialog .qs-dialog-surface:has(.growth) > .lg-content {
+  background: color-mix(in srgb, var(--qs-solid) 48%, transparent);
+}
+.qs-dialog .qs-dialog-surface:has(.cal-form) > .lg-content {
+  background: color-mix(in srgb, var(--qs-solid) 80%, transparent);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .qs-dialog .qs-dialog-surface > .lg-content {
+    background: var(--qs-solid) !important;
+  }
+}
+
+.cal-track > button {
+  min-width: 132px;
+}
+.cal-tree .gro-tree {
+  filter: drop-shadow(0 2px 2px #193b2d20);
+}
+[data-meadow='true'] > div > div[style] {
+  background: linear-gradient(180deg, #e4fbea70, transparent 18%);
+}
+[data-meadow='true'] .text-slate-500 {
+  color: #193b2d;
+}
+#class-mgmt-page tr[tabindex]:focus-visible {
+  outline: 2px solid var(--text-main);
+  outline-offset: -3px;
+}
+.growth .gro-navigation button[data-value] {
+  min-width: 0;
+}
+@media (max-width: 365px) {
+  .gro-navigation .qs-segment-scroll:first-child [data-value] {
+    padding-inline: 1px !important;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-meadow='true'] {
+    background-size: cover;
+    background-position: 50% bottom;
+  }
+  #classroom-page .qs-classroom-tools {
+    gap: 6px;
+  }
+  #classroom-page .qs-classroom-record-action {
+    order: 2;
+  }
+  #classroom-page .qs-classroom-tools > .qs-segment-scroll {
+    order: -1;
+  }
+}

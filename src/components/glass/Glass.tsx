@@ -23,7 +23,7 @@ export function GlassSurface({ children, className = '', preset = 'toolbar', ...
     let glass:ReturnType<typeof mountGlass>|undefined;
     let observer:IntersectionObserver|undefined;
     let disposed=false;
-    const mount=()=>{if(!disposed&&!glass){glass=mountGlass(element,{preset,theme,lightAngle:225,reflection:1});observer?.disconnect();}};
+    const mount=()=>{if(!disposed&&!glass){glass=mountGlass(element,{preset,theme,lightAngle:225,reflection:.8,...(element.classList.contains('qs-dialog-surface')?{blur:8,edgeWidth:11,displacement:6,rimWidth:.85,dispersion:0}:{})});observer?.disconnect();}};
     const bounds=element.getBoundingClientRect();
     if(bounds.width&&bounds.height&&bounds.bottom>=-180&&bounds.top<=window.innerHeight+180)mount();
     else{
@@ -50,7 +50,7 @@ export function GlassSegments<T extends string>({ value, options, onChange, labe
     const instance = mountSegmented(host.current!, {
       value: latest.current.value, trackRim: false, liftPx: 2,
       ...(density==='compact'?{stretch:.098,bulge:.238,liftPx:1.4}:{}),
-      glass: { theme, lightAngle: 225, reflection: 1 },
+      glass: { theme, lightAngle: 225, reflection: .8 },
       onChange: (next: T) => {
         if (latest.current.onChange(next) === false) instance.select(latest.current.value, { notify: false });
       },

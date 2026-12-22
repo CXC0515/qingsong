@@ -18,7 +18,7 @@ export function RewardRecords({ records, onUpdate, onActivity }: {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const attempt = useRef<{ id: string; key: string } | null>(null);
-  const shown = pendingOnly ? records.filter(record => record.state === 'pending') : records;
+  const shown = pendingOnly ? records.filter(record => !record.expired && record.state === 'pending') : records;
   const label = target?.prize.kind === 'voucher' ? '确认核销' : '确认领取';
 
   async function submit(event: React.FormEvent) {
@@ -41,7 +41,7 @@ export function RewardRecords({ records, onUpdate, onActivity }: {
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} />仅看待兑奖</label>
     {feedback && <p role="status" className="text-sm">{feedback}</p>}
     {!shown.length && <p className="text-sm text-slate-500">{pendingOnly ? '暂无待兑奖记录。' : '暂无获奖记录。'}</p>}
-    {shown.map(record => <button type="button" key={record.id}
+    {shown.map(record => <button type="button" key={record.id} disabled={record.expired}
       className="flex min-h-11 w-full min-w-0 items-start justify-between gap-2 rounded-xl border-[.5px] border-slate-300 p-3 text-left text-sm dark:border-zinc-700"
       onClick={() => {
         setError(''); setNote(''); setAction(record.state === 'redeemed' ? 'undo' : 'redeem'); setTarget(record);
@@ -49,7 +49,7 @@ export function RewardRecords({ records, onUpdate, onActivity }: {
       <span className="min-w-0 break-words"><strong className="block">{record.prize.name}</strong>
         {record.studentName}　{record.activityName}<span className="block text-xs">{time(record.drawnAt)}</span>
       </span>
-      <span className="shrink-0 text-xs font-semibold">{stateLabel[record.state]}</span>
+      <span className="shrink-0 text-xs font-semibold">{record.expired?'已失效':stateLabel[record.state]}</span>
     </button>)}
     {target && <ResponsiveDialog title={target.prize.name} busy={busy} onClose={() => setTarget(null)}>
       <form className="space-y-3" onSubmit={submit}>

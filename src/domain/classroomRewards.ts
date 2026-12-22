@@ -70,6 +70,7 @@ export interface Activity {
   endedAt?: string;
 }
 export interface Reward {
+  expired?:boolean;
   id: string;
   activityId: string;
   activityName: string;

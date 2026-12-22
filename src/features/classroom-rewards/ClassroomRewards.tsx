@@ -131,6 +131,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     return () => { current = false; };
   }, [view, filter, historyRevision]);
 
+  useEffect(()=>{if(initialClassId!==classId)selectClass(initialClassId)},[initialClassId]);
   function selectClass(id: string) {
     setClass(id);useEarned(false);
     setDrawCounts({});
@@ -283,9 +284,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     {view === 'setup' && <>
       <section className="qr-box qr-start space-y-3">
         <div className="qr-start-fields">
-          <label>班级<select className="qr-input" value={classId} onChange={event => selectClass(event.target.value)}>
-            <option value="">选择班级</option>{activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></label>
+          <strong>{activeClasses.find(item=>item.id===classId)?.name??'请先选择班级'}</strong>
           <label>奖品套餐<select className="qr-input" aria-label="套用奖池套餐" disabled={busy} value={packageId} onChange={event => {
             const selected = packageChoices.find(item => item.id === event.target.value);
             setPackageId(event.target.value);
