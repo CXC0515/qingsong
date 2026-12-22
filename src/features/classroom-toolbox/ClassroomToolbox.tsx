@@ -14,7 +14,7 @@ export default function ClassroomToolbox({ onGrowth, onOpenTasks, onOpenRewards,
     { label: '随机点名', icon: UsersRound, open: onOpenNamePicker },
   ];
   return <section className="space-y-4 p-4 sm:p-6" aria-labelledby="classroom-toolbox-title">
-    <h1 id="classroom-toolbox-title" className="text-xl font-bold">课堂工具箱</h1>
+    <h1 id="classroom-toolbox-title" className="sr-only">课堂工具箱</h1>
     <div className="grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
       {tools.map(({ label, icon: Icon, open }) => <GlassButton key={label}
         className="w-full !justify-start !gap-3 !px-4 !py-4 text-left" onClick={open}>

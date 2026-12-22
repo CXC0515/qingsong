@@ -1,3 +1,8 @@
+import { isDemoRoute } from '../../demo/entry';
+import { MeadowToolbar } from './Controls';
+import { ChevronRight, Search, ZoomIn, ZoomOut, Monitor, Droplets } from 'lucide-react';
+import { readGrowth } from '../../services/growthApi';
+import { GlassButton } from '../../components/glass/Glass';
 import { useState, useEffect, useRef } from 'react';
 import { stageOf, stages, caps, type Pupil, type GrowthView } from '../../domain/growth';
 const pins = import.meta.glob('../../../docs/assets/growth/trees/*.png', { eager: true, import: 'default' }) as Record<
@@ -107,10 +112,10 @@ export function Personal({
         </small>
         {!readonly && (
           <div className="gro-actions">
-            <button className="gro-primary" onClick={water}>
+            <GlassButton variant="primary" onClick={water}>
               浇灌
-            </button>
-            <button onClick={() => exchange(-1)}>兑换奖励</button>
+            </GlassButton>
+            <GlassButton onClick={() => exchange(-1)}>兑换奖励</GlassButton>
           </div>
         )}
       </div>
@@ -122,20 +127,40 @@ export function Forest({
   pick,
   selected,
   project,
+  batch,
+  present,
 }: {
   view: GrowthView;
   pick: (id: string) => void;
   selected: string;
   project: boolean;
+  batch?: () => void;
+  present?: () => void;
 }) {
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [search, searching] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(false);
   const { layout, students, rules } = view;
   const [query, setQuery] = useState('');
+  useEffect(() => {
+    const area = viewport.current;
+    const target = area?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (area && target && !project) {
+      const dx = target.getBoundingClientRect().left - area.getBoundingClientRect().left;
+      if (dx < 0 || dx + target.offsetWidth > area.clientWidth)
+        area.scrollLeft += dx + (target.offsetWidth - area.clientWidth) / 2;
+    }
+  }, [selected, zoom, project]);
   const cols = layout.seats.length ? layout.columnCount : Math.min(8, Math.max(1, students.length));
   const rows = layout.seats.length ? layout.rowCount : Math.ceil(students.length / cols);
   const seats = layout.seats.length
     ? Array.from({ length: cols * rows }, (_, i) =>
-        students.find((p) => p.id === layout.seats.find((s) => s.seatIndex === i)?.studentId),
+        students.find(
+          (p) =>
+            p.id ===
+            layout.seats.find((s) => s.seatIndex === (rows - 1 - Math.floor(i / cols)) * cols + (i % cols))?.studentId,
+        ),
       )
     : students;
   const podium = [120, 121, 122, 123].map((n) =>
@@ -144,13 +169,25 @@ export function Forest({
   const extra = students.filter((p) => !seats.includes(p) && !podium.includes(p));
   return (
     <div className="gro-box">
-      {!project && (
-        <div className="gro-line gro-pad">
-          <strong>
-            {layout.seats.length ? '班级松林' : '名册排列'}　{students.length} 人
-          </strong>
-          <input placeholder="姓名或学号" value={query} onChange={(e) => setQuery(e.target.value)} type="search" />
-          <button onClick={() => setZoom(!zoom)}>{zoom ? '全班概览' : '放大'}</button>
+      {search && (
+        <div className="gro-pad gro-line">
+          <input
+            ref={searchBox}
+            autoFocus
+            aria-label="查找学生"
+            placeholder="姓名或学号"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            type="search"
+          />
+          <button
+            onClick={() => {
+              searching(false);
+              setQuery('');
+            }}
+          >
+            取消
+          </button>
         </div>
       )}
       {query && !project && (
@@ -170,60 +207,95 @@ export function Forest({
             ))}
         </div>
       )}
-      <div className="gro-scroll">
-        <div
-          className="gro-field"
-          style={{
-            minWidth: cols * (project ? 70 : zoom ? 110 : 52),
-            minHeight: project ? rows * 78 : undefined,
-            height: project
-              ? '100%'
-              : zoom
-                ? Math.max(580, rows * 145)
-                : 'max(' + Math.max(410, rows * 82) + 'px, min(710px, 100dvh - 360px))',
-          }}
-        >
-          {podium.some(Boolean) && (
-            <div className="gro-podium">
-              {podium.map((p, i) =>
-                p ? (
-                  <button key={p.id} disabled={project} onClick={() => pick(p.id)}>
-                    <Pine stage={stageOf(rules, p.total)} />
-                    <span>{p.name}</span>
-                  </button>
-                ) : (
-                  <div key={i} />
-                ),
-              )}
-            </div>
-          )}
+      <div className={project ? 'gro-screen' : 'gro-scene'}>
+        <div ref={viewport} className="gro-scroll">
           <div
-            className="gro-grid"
+            className="gro-field"
+            data-podium={podium.some(Boolean)}
             style={{
-              gridTemplateColumns: 'repeat(' + cols + ',minmax(0,1fr))',
-              gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
+              minWidth: cols * (project ? 70 : zoom ? 110 : 52),
+              minHeight: rows * 78 + (podium.some(Boolean) ? 90 : 0),
+              height: project
+                ? '100%'
+                : zoom
+                  ? Math.max(580, rows * 145)
+                  : 'max(' + Math.max(410, rows * 82) + 'px, min(710px, 100dvh - 360px))',
             }}
           >
-            {seats.map((p, i) => {
-              if (!p) return <div key={i} />;
-              const tier = rules.costs.filter((v) => p.balance >= v).length - 1;
-              return (
-                <button
-                  key={p.id}
-                  className="gro-seat"
-                  aria-label={p.name + ' ' + p.number}
-                  aria-pressed={!project && p.id === selected}
-                  disabled={project}
-                  onClick={() => pick(p.id)}
-                >
-                  <Pine stage={stageOf(rules, p.total)} />
-                  {tier >= 0 && <Cone tier={tier} />}
-                  <span>{p.name}</span>
-                </button>
-              );
-            })}
+            {podium.some(Boolean) && (
+              <div className="gro-podium">
+                {podium.map((p, i) =>
+                  p ? (
+                    <button
+                      key={p.id}
+                      aria-pressed={!project && selected === p.id}
+                      disabled={project}
+                      onClick={() => pick(p.id)}
+                    >
+                      <Pine stage={stageOf(rules, p.total)} />
+                      <span>{p.name}</span>
+                    </button>
+                  ) : (
+                    <div key={i} />
+                  ),
+                )}
+              </div>
+            )}
+            <div
+              className="gro-grid"
+              style={{
+                gridTemplateColumns: 'repeat(' + cols + ',minmax(0,1fr))',
+                gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
+              }}
+            >
+              {seats.map((p, i) => {
+                if (!p) return <div key={i} />;
+                const tier = rules.costs.filter((v) => p.balance >= v).length - 1;
+                return (
+                  <button
+                    key={p.id}
+                    className="gro-seat"
+                    aria-label={p.name + ' ' + p.number}
+                    aria-pressed={!project && p.id === selected}
+                    disabled={project}
+                    onClick={() => pick(p.id)}
+                  >
+                    <Pine stage={stageOf(rules, p.total)} />
+                    {tier >= 0 && <Cone tier={tier} />}
+                    <span>{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
+        {!project && (
+          <MeadowToolbar>
+            <button
+              aria-label="搜索学生"
+              onClick={() => {
+                searching(!search);
+                setQuery('');
+                if (!search) requestAnimationFrame(() => searchBox.current?.scrollIntoView({ block: 'center' }));
+              }}
+            >
+              <Search size={18} />
+            </button>
+            <button aria-label={zoom ? '全班概览' : '放大'} onClick={() => setZoom(!zoom)}>
+              {zoom ? <ZoomOut size={18} /> : <ZoomIn size={18} />}
+            </button>
+            {batch && (
+              <button onClick={batch}>
+                <Droplets size={17} />
+                批量浇灌
+              </button>
+            )}
+            <button onClick={present}>
+              <Monitor size={17} />
+              投屏
+            </button>
+          </MeadowToolbar>
+        )}
       </div>
       {!!extra.length && !project && (
         <div className="gro-line gro-pad">
@@ -236,5 +308,67 @@ export function Forest({
         </div>
       )}
     </div>
+  );
+}
+
+export function GrowthPreview({
+  active,
+  cls,
+  id,
+  open,
+}: {
+  active: boolean;
+  cls: string;
+  id: string;
+  open: () => void;
+}) {
+  const [data, set] = useState<GrowthView>(),
+    [failed, fail] = useState(false);
+  const scroll = useRef<number>(undefined);
+  useEffect(() => {
+    if (!active || isDemoRoute()) return;
+    if (scroll.current !== undefined) {
+      document.querySelector('.qs-main')?.scrollTo(0, scroll.current);
+      scroll.current = undefined;
+    }
+    let live = true;
+    fail(false);
+    readGrowth(cls, '', true)
+      .then((v) => {
+        if (live) set(v);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [active, cls, id]);
+  const p = data?.students.find((x) => x.id === id);
+  if (failed) return <small>成长信息暂时无法读取，学生档案未受影响。请重新打开画像。</small>;
+  if (!p || !data) return null;
+  const stage = stageOf(data.rules, p.total);
+  return (
+    <button
+      className="gro-preview glass-panel"
+      onClick={() => {
+        scroll.current = document.querySelector('.qs-main')?.scrollTop;
+        open();
+      }}
+    >
+      <span className="gro-mini">
+        <Pine stage={stage} />
+      </span>
+      <span>
+        <strong>个人成长树</strong>
+        <span>
+          {stages[stage]}　可用 {p.balance} 分
+        </span>
+      </span>
+      <span className="gro-fruits">
+        {data.rules.costs.map((cost, i) => (cost <= p.balance ? <Cone key={i} tier={i} /> : null))}
+      </span>
+      <ChevronRight size={18} />
+    </button>
   );
 }

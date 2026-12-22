@@ -31,7 +31,7 @@
   display: block;
   color: var(--gro-muted);
 }
-.growth :is(input:not([type='checkbox']), select, button:not(.qs-button)) {
+.growth :is(input:not([type='checkbox']), select, button:not(.qs-button, .lg-surface button)) {
   font-size: 14px;
   min-height: 40px;
   max-width: 100%;
@@ -56,21 +56,20 @@
   opacity: 0.6;
   cursor: default;
 }
-.growth button:not(.qs-button):hover {
+.growth button:not(.qs-button, .lg-surface button):hover {
   background: var(--gro-wash);
 }
 .growth button.gro-primary,
-.growth button[aria-pressed='true']:not(.gro-seat) {
+.growth button[aria-pressed='true']:not(.gro-seat, .lg-surface button, .gro-podium button) {
   background: var(--gro-green);
   color: white;
 }
 .growth button.gro-primary:hover,
-.growth button[aria-pressed='true']:not(.gro-seat):hover {
+.growth button[aria-pressed='true']:not(.gro-seat, .lg-surface button, .gro-podium button):hover {
   background: #2b9a66;
 }
 .gro-line,
-.gro-actions,
-.growth nav {
+.gro-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -314,12 +313,6 @@
   .gro-personal .gro-cone {
     width: 22px;
   }
-  .growth nav {
-    gap: 5px;
-  }
-  .growth nav button:not(.qs-button) {
-    padding: 6px 8px;
-  }
   .gro-seat span {
     padding: 1px 2px;
   }
@@ -378,7 +371,8 @@ dialog .growth,
 .gro-podium {
   display: grid;
   position: absolute;
-  inset: 1% 10% 84%;
+  inset: auto 6% 20px;
+  height: 76px;
   grid-template-columns: repeat(5, 1fr);
 }
 .gro-podium > *:nth-child(3) {
@@ -430,5 +424,252 @@ dialog .growth,
   }
   .gro-project .gro-seat span {
     font-size: 12px;
+  }
+}
+.gro-screen {
+  height: 100%;
+}
+.gro-scene {
+  position: relative;
+}
+.gro-scene .gro-grid {
+  bottom: 80px;
+}
+.gro-scene .gro-float {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 26px;
+  white-space: nowrap;
+  max-width: calc(100% - 12px);
+  background: transparent;
+}
+.gro-float .lg-content,
+.gro-float button,
+.gro-navigation,
+.growth .gro-return {
+  display: flex;
+  align-items: center;
+}
+.gro-float .lg-content {
+  padding: 4px;
+  justify-content: center;
+}
+.gro-float button {
+  min-width: 40px;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  border-radius: 22px;
+  padding: 0 11px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lg-fg, #1c2024);
+}
+.gro-float button:hover {
+  background: #ffffff60;
+}
+.gro-navigation {
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.growth .gro-head {
+  justify-content: flex-start;
+}
+.gro-head > .qs-button-host:last-child {
+  margin-left: auto;
+}
+.gro-head .qs-button[aria-label='成长设置'] {
+  padding: 0;
+  width: 44px;
+  min-height: 44px;
+}
+.gro-head .qs-class-picker button,
+.qs-classroom-tools .qs-class-picker button {
+  padding: 0 14px 0 20px;
+  min-height: 44px;
+  gap: 8px;
+}
+.gro-head .qs-class-picker span,
+.qs-classroom-tools .qs-class-picker span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.gro-head .qs-class-picker {
+  min-width: 100px;
+}
+.growth .gro-return {
+  gap: 6px;
+  background: transparent !important;
+  border: none !important;
+}
+.gro-select {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+}
+.growth .gro-select > select:not([multiple]) {
+  appearance: none;
+  background-image: none;
+  padding-inline: 12px 36px;
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.gro-select > svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.gro-actions > .qs-button-host .qs-button {
+  width: 100%;
+}
+.gro-preview {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  padding: 8px 16px 8px 8px;
+  border-radius: 24px;
+}
+.gro-mini {
+  display: block;
+  position: relative;
+  width: 104px;
+  height: 88px;
+  border-radius: 16px;
+  background: url('../../../docs/assets/growth/spring.png') left center/240% 110%;
+}
+.gro-mini img {
+  bottom: 4%;
+}
+.gro-preview strong,
+.gro-preview span span {
+  display: block;
+}
+.gro-preview span span {
+  font-size: 14px;
+  margin-top: 5px;
+}
+.gro-fruits {
+  margin-inline-start: auto;
+  display: flex;
+}
+.gro-navigation .qs-segment-scroll:first-child .qs-segments [data-value] {
+  padding-inline: clamp(6px, 1.1vw, 16px);
+}
+@media (max-width: 640px) {
+  .gro-navigation .qs-segment-scroll:first-child,
+  .gro-navigation .qs-segment-scroll:first-child .qs-segments {
+    width: 100%;
+  }
+  .gro-navigation .qs-segment-scroll:first-child [data-value] {
+    flex: auto;
+    font-size: clamp(12px, 3.6vw, 14px);
+    padding-inline: 3px !important;
+  }
+  .gro-navigation .qs-segment-scroll:last-child:not(:first-child) {
+    margin: auto;
+  }
+  .gro-head .qs-button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .gro-preview {
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .gro-mini {
+    width: 70px;
+    height: 74px;
+  }
+  .gro-fruits img {
+    width: 20px;
+  }
+  .gro-float button {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+}
+@media (forced-colors: active) {
+  .growth .gro-select > select:not([multiple]) {
+    appearance: auto;
+    padding-inline-end: revert;
+  }
+  .gro-select svg {
+    display: none;
+  }
+}
+.gro-field[data-podium='true'] .gro-grid {
+  bottom: 106px;
+}
+.gro-scene .gro-field[data-podium='true'] .gro-grid {
+  bottom: 164px;
+}
+.gro-scene .gro-podium {
+  bottom: 78px;
+}
+.gro-head .qs-segment-scroll {
+  flex-shrink: 0;
+}
+.gro-head .qs-segment-scroll + .qs-class-picker {
+  min-width: 94px;
+}
+.gro-head .qs-segment-scroll + .qs-class-picker button {
+  gap: 4px;
+  padding-inline: 12px 14px;
+}
+@media (max-width: 400px) {
+  .gro-head .qs-segment-scroll [data-value] {
+    padding-inline: 8px;
+  }
+  .gro-head {
+    gap: 4px;
+  }
+  .gro-head .qs-button {
+    font-size: 13px;
+  }
+}
+
+.gro-podium button[aria-pressed='true'] span {
+  background: #193b2d;
+  color: white;
+}
+.gro-preview:hover {
+  box-shadow: inset 0 0 0 0.5px #5bb98b;
+}
+.gro-preview .gro-fruits {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.gro-preview .gro-mini,
+.gro-preview > svg {
+  flex-shrink: 0;
+}
+.gro-preview .gro-mini + span {
+  flex-shrink: 0;
+}
+@media (max-width: 400px) {
+  .gro-preview .gro-fruits {
+    max-width: 40px;
+  }
+  .gro-preview span span {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .gro-scene .gro-float {
+    background: var(--gro-bg);
+  }
+  .gro-float button {
+    color: var(--gro-ink);
   }
 }

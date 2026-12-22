@@ -135,7 +135,8 @@ export default function App() {
   const [lessonRoute,setLessonRoute]=useState<LessonRoute|null>(()=>readLessonRoute(authState.user.id));
   const [classroomHeaderTarget,setClassroomHeaderTarget]=useState<HTMLDivElement|null>(null);
   const [namePickerOpen, setNamePickerOpen] = useState(false);
-  const [rewardTool, setRewardTool] = useState<{ activityId?: string; growth?: boolean; pupil?:string; from?:PageId } | null>(null);
+  const [seatFocus, setSeatFocus] = useState<{classId:string; pupil?:string}>();
+  const [rewardTool, setRewardTool] = useState<{ activityId?: string; growth?: boolean; detail?:boolean; pupil?:string; from?:PageId } | null>(null);
   const [classroomTaskId, setClassroomTaskId] = useState<string | undefined>(() => readTaskRoute()?.taskId);
   const [classroomTaskStudentId, setClassroomTaskStudentId] = useState<string | undefined>();
   const [taskNavigation, setTaskNavigation] = useState<TaskNavigationContext | null>(null);
@@ -800,7 +801,8 @@ export default function App() {
     >
       {/* Page Router */}
           {activePage === 'classroom-rewards' && (rewardTool?.growth
-            ? <Growth classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil}
+            ? <Growth classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil} detail={rewardTool.detail} fromSeats={rewardTool.from==='classroom'}
+                seats={(classId,pupil)=>{if(setActivePage('classroom')){setSelectedClassId(classId);setSeatFocus({classId,pupil});setRewardTool(null)}}}
                 draw={id=>{setSelectedClassId(id);setRewardTool({})}}
                 back={()=>{if(rewardTool.from)setActivePage(rewardTool.from);setRewardTool(null)}}/>
             : rewardTool
@@ -855,7 +857,8 @@ export default function App() {
           {(activePage === 'classroom' || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'classroom')) && (
             <div className={activePage === 'classroom' ? 'contents' : 'hidden'} aria-hidden={activePage !== 'classroom'}>
             <VirtualClassroom
-              onGrowth={id=>{if(setActivePage('classroom-rewards')){setSelectedClassId(id);setRewardTool({growth:true,from:'classroom'})}}}
+              focusPupil={seatFocus?.classId===selectedClassId?seatFocus.pupil:undefined}
+              onGrowth={(id,pupil,detail)=>{if(setActivePage('classroom-rewards')){setSelectedClassId(id);setRewardTool({growth:true,pupil,detail,from:'classroom'})}}}
               students={students}
               classes={classes}
               committeeRoles={committeeRoles}
@@ -1015,7 +1018,7 @@ export default function App() {
             />
           )}
 
-          {(activePage === 'diagnosis-workspace' || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'diagnosis-workspace')) && (
+          {(activePage === 'diagnosis-workspace' || (activePage==='classroom-rewards' && rewardTool?.from==='diagnosis-workspace') || (activePage === 'classroom-tasks' && taskNavigation?.sourcePage === 'diagnosis-workspace')) && (
             <div className={activePage === 'diagnosis-workspace' ? 'contents' : 'hidden'} aria-hidden={activePage !== 'diagnosis-workspace'}>
             <DiagnosisWorkspace
               onGrowth={(id,pupil)=>{if(setActivePage('classroom-rewards')){setSelectedClassId(id);setRewardTool({growth:true,pupil,from:'diagnosis-workspace'})}}}

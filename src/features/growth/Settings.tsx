@@ -1,3 +1,4 @@
+import { GrowthSelect } from './Controls';
 import { useState } from 'react';
 import { caps, stages, type GrowthView } from '../../domain/growth';
 import type { Command } from '../../services/growthApi';
@@ -61,13 +62,13 @@ export function Settings({ v, save }: { v: GrowthView; save: (c: Command) => voi
       </div>
       <strong>松果定价</strong>
       <div className="gro-line">
-        <select value={event} onChange={(e) => setEvent(e.target.value)}>
+        <GrowthSelect aria-label="计分事件" value={event} onChange={(e) => setEvent(e.target.value)}>
           {v.projects.map((p) => (
             <option key={p.key} value={p.key}>
               {p.label}
             </option>
           ))}
-        </select>
+        </GrowthSelect>
         ×<input type="number" min={1} aria-label="次数" value={count} onChange={(e) => setCount(+e.target.value)} /> 次
         = {price} 分
       </div>
@@ -91,7 +92,7 @@ export function Settings({ v, save }: { v: GrowthView; save: (c: Command) => voi
         {v.gifts.map((g) => (
           <label key={g.id} className="gro-line">
             {g.name}
-            <select
+            <GrowthSelect
               value={rules.offers[g.id] ?? -1}
               onChange={(e) => {
                 const offers = { ...rules.offers };
@@ -106,7 +107,7 @@ export function Settings({ v, save }: { v: GrowthView; save: (c: Command) => voi
                   {cap}松果 {rules.costs[i]} 分
                 </option>
               ))}
-            </select>
+            </GrowthSelect>
           </label>
         ))}
       </div>

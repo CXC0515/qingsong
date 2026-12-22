@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ClassroomViews, GrowthSelect } from './Controls';
+import { GlassSegments } from '../../components/glass/Glass';
+import { ArrowLeft, Settings2 } from 'lucide-react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import ClassPicker from '../../components/ClassPicker';
 import { GlassButton } from '../../components/glass/Glass';
@@ -11,42 +13,42 @@ import { Cone, Forest, Personal } from './Trees';
 import { Settings } from './Settings';
 import './growth.css';
 
-const tabs = ['班级松林', '个人成长', '奖品库存', '奖品记录', '积分明细', '成长设置'];
+const tabs: Record<number, string> = { 0: '成长', 2: '奖品库存', 3: '奖品记录', 4: '积分明细' };
 type Dialog = 'water' | 'exchange' | 'confirm' | 'add' | 'stock' | 'season' | 'undo' | 'close' | 'receive';
 interface Props {
   classes: SchoolClass[];
   initialClassId: string;
   student?: string;
+  fromSeats?: boolean;
+  detail?: boolean;
+  seats: (cls: string, id?: string) => void;
   back: () => void;
   draw: (id: string) => void;
 }
 export default function Growth(props: Props) {
+  useEffect(() => {
+    document.querySelector('.qs-main')?.scrollTo(0, 0);
+  }, []);
   const classes = props.classes.filter((c) => c.status === 'active');
   const [cls, choose] = useState(classes.find((c) => c.id === props.initialClassId)?.id || classes[0]?.id || '');
   const [archive, history] = useState('');
   return (
     <div className="growth">
-      <div className="gro-line">
-        <GlassButton onClick={props.back}>
-          <ArrowLeft size={16} /> 返回
-        </GlassButton>
-        <strong>课堂奖励</strong>
-        {!!classes.length && (
-          <ClassPicker
-            classes={classes}
-            value={cls}
-            onChange={(id) => {
-              choose(id);
-              history('');
-            }}
-            label="成长班级"
-          />
-        )}
-      </div>
       {cls ? (
-        <Workspace key={cls + archive} {...props} cls={cls} archive={archive} history={history} />
+        <Workspace
+          key={cls + archive}
+          choose={choose}
+          classesList={classes}
+          {...props}
+          cls={cls}
+          archive={archive}
+          history={history}
+        />
       ) : (
-        <p>请先在班级管理中创建班级。</p>
+        <>
+          <GlassButton onClick={props.back}>返回</GlassButton>
+          <p>请先在班级管理中创建班级。</p>
+        </>
       )}
     </div>
   );
@@ -56,13 +58,26 @@ function Workspace({
   archive,
   history,
   student,
+  detail,
+  fromSeats,
+  seats,
+  back,
+  choose,
+  classesList: classes,
+  initialClassId,
   draw,
-}: Props & { cls: string; archive: string; history: (id: string) => void }) {
+}: Props & {
+  choose: (id: string) => void;
+  classesList: SchoolClass[];
+  cls: string;
+  archive: string;
+  history: (id: string) => void;
+}) {
   const [v, show] = useState<GrowthView>(),
     [error, fail] = useState(''),
     [message, note] = useState('');
-  const [tab, page] = useState(student ? 1 : 0),
-    [selected, select] = useState(student || ''),
+  const [tab, page] = useState(student && (!fromSeats || detail) && cls === initialClassId && !archive ? 1 : 0),
+    [selected, select] = useState(cls === initialClassId ? student || '' : ''),
     [dialog, open] = useState<Dialog>();
   const [giftKind, kind] = useState('physical');
   const [gift, setGift] = useState<Gift>(),
@@ -181,6 +196,7 @@ function Workspace({
   if (!v)
     return (
       <>
+        <GlassButton onClick={back}>返回</GlassButton>
         {alert || '正在读取成长记录…'}
         {archive && <button onClick={() => history('')}>回到本学期</button>}
       </>
@@ -189,6 +205,7 @@ function Workspace({
   const name = (id: string) => v.students.find((s) => s.id === id)?.name ?? '已离班学生';
   const go = (n: number) => {
     page(n);
+    document.querySelector('.qs-main')?.scrollTo(0, 0);
     filter('');
     note('');
     setPending(false);
@@ -206,7 +223,7 @@ function Workspace({
   const price = (g: Gift) => v.rules.costs[v.rules.offers[g.id]];
   const pick = (id: string) => {
     select(id);
-    if (window.matchMedia('(max-width:1050px)').matches) go(1);
+    if (selected === id || window.matchMedia('(max-width:1050px)').matches) go(1);
   };
   const receipts = v.orders.filter(
     (o) => (tab !== 1 || o.student === p?.id) && (!pending || !o.used) && matching(name(o.student) + o.name),
@@ -315,24 +332,59 @@ function Workspace({
   };
   return (
     <>
-      <div className="gro-line">
-        <nav>
-          {tabs.map((t, i) =>
-            readonly && [2, 5].includes(i) ? null : (
-              <button key={i} aria-pressed={tab === i} onClick={() => go(i)}>
-                {t}
-              </button>
-            ),
-          )}
-        </nav>
-        <select aria-label="选择学期" value={archive} onChange={(e) => history(e.target.value)}>
-          <option value="">{readonly ? '回到本学期' : v.name}</option>
-          {v.history.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.name}（历史）
-            </option>
-          ))}
-        </select>
+      <div className="gro-line gro-head">
+        {fromSeats && tab === 0 && !readonly ? (
+          <ClassroomViews forest change={() => seats(cls, selected || undefined)} />
+        ) : (
+          <GlassButton onClick={() => (fromSeats ? seats(cls, selected || undefined) : back())}>
+            <ArrowLeft size={16} /> {fromSeats ? '座位图' : student ? '学生画像' : '工具箱'}
+          </GlassButton>
+        )}
+
+        {!!classes.length && (
+          <ClassPicker
+            classes={classes}
+            value={cls}
+            onChange={(id) => {
+              choose(id);
+              history('');
+            }}
+            label="成长班级"
+          />
+        )}
+        {v.history.length > 0 && (
+          <GrowthSelect aria-label="选择学期" value={archive} onChange={(e) => history(e.target.value)}>
+            <option value="">{readonly ? '回到本学期' : v.name}</option>
+            {v.history.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}（历史）
+              </option>
+            ))}
+          </GrowthSelect>
+        )}
+        {!readonly && (
+          <GlassButton aria-label="成长设置" aria-pressed={tab === 5} onClick={() => go(tab === 5 ? 0 : 5)}>
+            <Settings2 size={18} />
+          </GlassButton>
+        )}
+      </div>
+      <div className="gro-navigation">
+        {tab === 1 || tab === 5 ? (
+          <button className="gro-return" onClick={() => go(0)}>
+            <ArrowLeft size={16} />
+            返回松林
+          </button>
+        ) : (
+          <GlassSegments<string>
+            label="课堂奖励"
+            value={String(tab)}
+            options={(readonly ? [0, 3, 4] : [0, 2, 3, 4]).map((i) => ({ value: String(i), label: tabs[i] }))}
+            onChange={(n) => go(Number(n))}
+          />
+        )}
+        {tab === 0 && !readonly && !fromSeats && (
+          <ClassroomViews forest change={() => seats(cls, selected || undefined)} />
+        )}
       </div>
       {readonly && <p>历史学期，仅供查看</p>}
       {!dialog && alert}
@@ -344,25 +396,23 @@ function Workspace({
       {!p && tab < 2 && <p>班级暂无在读学生，请先添加学生。</p>}
       {p && tab === 0 && (
         <>
-          <div className="gro-line">
-            <span>
-              {v.layout.seats.length ? v.layout.rowCount + ' 排 ' + v.layout.columnCount + ' 列' : '未设置座位'}
-            </span>
-            {!readonly && (
-              <button
-                onClick={() => {
-                  setIds(v.students.map((s) => s.id));
-                  setAmount(1);
-                  open('water');
-                }}
-              >
-                批量浇灌
-              </button>
-            )}
-            <button onClick={() => projecting(true)}>投屏</button>
-          </div>
           <div className="gro-pair">
-            <Forest view={v} selected={p.id} pick={pick} project={false} />
+            <Forest
+              view={v}
+              selected={p.id}
+              pick={pick}
+              project={false}
+              batch={
+                readonly
+                  ? undefined
+                  : () => {
+                      setIds(v.students.map((s) => s.id));
+                      setAmount(1);
+                      open('water');
+                    }
+              }
+              present={() => projecting(true)}
+            />
             <div className="gro-sidebar gro-stack">
               {personal}
               <button onClick={() => go(1)}>查看个人成长</button>
@@ -385,14 +435,14 @@ function Workspace({
       {p && tab === 1 && (
         <>
           <div className="gro-line">
-            <select aria-label="选择学生" value={p.id} onChange={(e) => select(e.target.value)}>
+            <GrowthSelect aria-label="选择学生" value={p.id} onChange={(e) => select(e.target.value)}>
               {v.students.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.number}　{s.name}
                 </option>
               ))}
-            </select>
-            <button onClick={() => go(0)}>返回松林</button>
+            </GrowthSelect>
+
             {!readonly && <button onClick={() => draw(cls)}>课堂抽奖</button>}
           </div>
           <div className="gro-personal">
@@ -652,17 +702,22 @@ function Workspace({
                   {dialog === 'add' ? (
                     <>
                       <input name="name" required maxLength={120} placeholder="奖品名称" />
-                      <select value={giftKind} onChange={(e) => kind(e.target.value)} name="kind">
+                      <GrowthSelect
+                        aria-label="奖品类型"
+                        value={giftKind}
+                        onChange={(e) => kind(e.target.value)}
+                        name="kind"
+                      >
                         <option value="physical">实物</option>
                         <option value="voucher">奖券</option>
-                      </select>
-                      <select name="tier">
+                      </GrowthSelect>
+                      <GrowthSelect aria-label="兑换档位" name="tier">
                         {caps.map((cap, i) => (
                           <option value={i} key={i}>
                             {cap}松果　{v.rules.costs[i]} 分
                           </option>
                         ))}
-                      </select>
+                      </GrowthSelect>
                     </>
                   ) : (
                     <strong>{gift.name}</strong>

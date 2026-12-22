@@ -1,3 +1,5 @@
+import { GrowthPreview } from '../growth/Trees';
+import { ClassroomViews } from '../growth/Controls';
 import { GlassButton } from '../../components/glass/Glass';
 import ClassPicker from '../../components/ClassPicker';
 /**
@@ -45,7 +47,7 @@ interface VirtualClassroomProps {
   selectedClassId: string;
   onSelectClass: (classId: string) => void;
   onCreateClass: () => void;
-  onGrowth:(id:string)=>void;
+  focusPupil?:string; onGrowth:(id:string,pupil?:string,detail?:boolean)=>void;
   onOpenClassroomRewards: (classId: string) => void;
   onOpenClassroomTasks: (classId: string) => void;
   onManageStudent: (studentId: string) => void;
@@ -74,7 +76,7 @@ export default function VirtualClassroom({
   selectedClassId,
   onSelectClass,
   onCreateClass,
-  onGrowth,onOpenClassroomRewards,
+  onGrowth,focusPupil,onOpenClassroomRewards,
   onOpenClassroomTasks,
   onManageStudent,
   onViewStudentProfile,
@@ -93,6 +95,8 @@ export default function VirtualClassroom({
   const [undoLayout, setUndoLayout] = useState<ClassroomLayout | null>(null);
   const [layout, setLayout] = useState<ClassroomLayout | null>(null);
   const [draft, setDraft] = useState<ClassroomLayout | null>(null);
+  const [focused, focus] = useState(focusPupil);
+  useEffect(()=>focus(focusPupil),[selectedClassId,focusPupil]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [placementStudentId, setPlacementStudentId] = useState<string | null>(null);
   const [observationText, setObservationText] = useState('');
@@ -472,7 +476,8 @@ export default function VirtualClassroom({
                   <button
                     type="button"
                     key={seatIndex}
-                    onClick={() => handleSeatClick(seatIndex)}
+                    style={student && !editMode && student.id===focused ? {outline:'2px solid var(--gro-focus, #218358)',outlineOffset:'-2px'}:undefined}
+                    onClick={() => {if(!editMode)focus(studentId);handleSeatClick(seatIndex)}}
                     className={`relative flex min-h-0 overflow-hidden rounded-md border p-1.5 text-center transition-colors ${
                       student
                         ? isPlacement
@@ -585,11 +590,11 @@ export default function VirtualClassroom({
             <GraduationCap className="h-5 w-5 text-emerald-700" />
             {activeClass.name}座位图
           </h2>
-          <p className="mt-1 text-xs text-slate-500">已安排 {activeLayout?.seats.length ?? 0} 人 · 待安排 {unassignedStudents.length} 人</p>
+          <p className="mt-1 text-xs text-slate-500">已安排 {activeLayout?.seats.length ?? 0} 人　待安排 {unassignedStudents.length} 人</p>
         </div>
         <div className="qs-classroom-tools">
           {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomTasks(effectiveClassId)} variant="primary" containerClassName="qs-classroom-record-action" className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold"><BookOpen className="h-4 w-4" />记录本班课堂任务</GlassButton>}
-          {!editMode && <GlassButton type="button" onClick={()=>onGrowth(effectiveClassId)} className="min-h-11 px-3 text-sm">班级松林</GlassButton>}
+          {!editMode && <ClassroomViews forest={false} change={()=>onGrowth(effectiveClassId,focused)}/>}
           {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomRewards(effectiveClassId)} className="min-h-11 px-3 text-sm">课堂抽奖</GlassButton>}
           <ClassPicker disabled={saving} classes={classes.filter(c=>c.status==='active')} value={effectiveClassId} onChange={id=>{if(!editMode||window.confirm('座位修改尚未保存，切换班级将放弃修改。继续切换吗？'))onSelectClass(id);}}/>
 
@@ -692,7 +697,7 @@ export default function VirtualClassroom({
           <header className="flex min-h-12 shrink-0 items-center gap-3 border-b border-slate-200 px-3 dark:border-zinc-800 sm:px-5">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-black text-slate-900 dark:text-slate-100 sm:text-base">{activeClass.name}座位图</h2>
-              <p className="text-xs text-slate-500">讲台视角 · {editMode ? '排座草稿，点击座位继续换位' : `已安排 ${activeLayout.seats.length} 人`}</p>
+              <p className="text-xs text-slate-500">讲台视角　{editMode ? '排座草稿，点击座位继续换位' : `已安排 ${activeLayout.seats.length} 人`}</p>
             </div>
             <GlassButton type="button" autoFocus onClick={closeExpandedSeats} aria-label="退出放大预览" variant="secondary" containerClassName="ml-auto h-11 w-11 shrink-0" className="grid place-items-center">
               <Minimize2 className="h-5 w-5" />
@@ -737,7 +742,7 @@ export default function VirtualClassroom({
       </ResponsiveDialog>}
       {selectedStudent && !editMode && (
         <ResponsiveDialog sideOnMedium compactFull title={`${selectedStudent.name}的学生画像`}
-          subtitle={`${selectedStudent.studentNo} · ${selectedStudent.className}`}
+          subtitle={`${selectedStudent.studentNo}　${selectedStudent.className}`}
           busy={submittingObservation} onClose={() => setSelectedStudentId(null)}
           footer={<div className="grid w-full grid-cols-2 gap-2">
               <GlassButton
@@ -758,6 +763,7 @@ export default function VirtualClassroom({
               </GlassButton>
           </div>}
         >
+          <GrowthPreview active cls={effectiveClassId} id={selectedStudent.id} open={()=>onGrowth(effectiveClassId,selectedStudent.id,true)}/>
           {selectedStudent.committeeRoleIds.map(roleId => committeeRoleById.get(roleId)).filter(Boolean).map(roleName => <span key={roleName} className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-1 text-xs text-amber-800"><Award className="h-3 w-3" />{roleName}</span>)}
               <div className="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 text-xs dark:bg-zinc-800/40">
                 <div><span className="text-slate-400">学情状态</span><p className="mt-1"><span className={`inline-flex rounded border px-2 py-1 font-semibold ${statusMeta[selectedStudent.status].badge}`}>{statusMeta[selectedStudent.status].label}</span></p></div>
