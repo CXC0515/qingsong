@@ -22,6 +22,7 @@ const json = async <T>(path: string, body?: unknown): Promise<T> => (await reque
 const activityPath = (id: string) => '/activities/' + encodeURIComponent(id);
 
 export interface StartActivity {
+  useTickets?: boolean;
   id: string; source: Activity['source']; classId: string; participantIds: string[];
   pool: Pool; game: Game; date: string; name: string; reason: string; passes: number; drawCounts?: Record<string, number>;
 }
@@ -29,7 +30,6 @@ export const rewardsApi = {
   packages: () => json<Package[]>('/packages'),
   savePackage: (value: Package) => json<Package>('/packages', value),
   catalogue: () => json<CataloguePrize[]>('/catalogue'),
-  savePrize: (prize: CataloguePrize) => json<CataloguePrize>('/catalogue', prize),
   activities: (filters: URLSearchParams) => json<Activity[]>('/activities?' + filters),
   create: (value: StartActivity) => json<Activity>('/activities', value),
   activity: (id: string) => json<ActivityDetail>(activityPath(id)),

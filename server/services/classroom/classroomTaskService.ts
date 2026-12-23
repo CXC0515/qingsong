@@ -1,3 +1,5 @@
+import {hiddenProjects} from '../growth/ledger';
+import { studyPoints } from '../growth/ledger';
 import { behaviorKinds } from '../../../src/domain/classroomBehavior';
 import type { RecordProject, CreateRecordProject, RenameRecordProject, LessonSnapshot } from '../../../src/domain/classroomTasks';
 import { quickProjects, type QuickContextInput, type QuickContext, type QuickRecordInput } from '../../../src/domain/classroomTasks';
@@ -46,9 +48,16 @@ const recordContexts = () => {
   return new Map(rows.map(row=>[row.task_id,{projectKey:row.project_key,currentProjectLabel:labels.get(row.project_key),...(row.lesson_json?{lessonSnapshot:JSON.parse(row.lesson_json)}:{})}]));
 };
 const asListItem = (detail: TaskDetail,contexts?:Map<string,RecordContext>): TaskListItem => ({...detail.task,counts:detail.counts,...contexts?.get(detail.task.id)});
+import {teacherClasses} from '../../repositories/rosterRepository';
+export function requireTeachingDate(classId:string,date:string){
+ const term=teacherClasses().get(classId);
+ if(term&&(term.state!=='active'||date<term.start||date>term.end))fail('TASK_NOT_WRITABLE',409,'该班级或日期不在当前任教学期内，本次未保存，请核对班级和日期。');
+}
 const roster = (input: CreateTaskInput) => {
   const db = getRosterDatabase();
   const schoolClass = db.prepare('SELECT id,name FROM classes WHERE id=?').get(input.classId) as {id:string;name:string} | undefined;
+  const term=teacherClasses().get(input.classId);
+  if(term&&schoolClass){requireTeachingDate(input.classId,input.checkDate);schoolClass.name=term.name}
   if (!schoolClass) fail('CLASS_NOT_FOUND',404,'找不到班级，任务未创建，请重新选择班级。');
   const rows = db.prepare("SELECT m.id AS membershipId,m.student_id AS studentId,s.name,m.student_no AS studentNo,m.status AS enrollmentStatus FROM class_memberships m JOIN students s ON s.id=m.student_id WHERE m.class_id=? AND m.status IN ('active','suspended') ORDER BY m.student_no,m.id").all(input.classId) as Omit<PreviewStudent,'included'>[];
   const excluded = new Set(input.excludedStudentIds ?? []);
@@ -57,8 +66,9 @@ const roster = (input: CreateTaskInput) => {
   if (!participants.some(item => item.included)) fail('EMPTY_TASK_ROSTER',400,'任务未创建，请至少选择一名参与学生。');
   return {schoolClass:schoolClass!,participants};
 };
-const normalizedCreate = (input: CreateTaskInput) => ({classId:input.classId,name:input.name,mode:input.mode,checkDate:input.checkDate,dueDate:input.dueDate ?? null,description:input.description ?? '',excludedStudentIds:[...(input.excludedStudentIds ?? [])].sort()});
+const normalizedCreate = (input: CreateTaskInput) => ({...(input.rewardProject?{rewardProject:input.rewardProject}:{}),classId:input.classId,name:input.name,mode:input.mode,checkDate:input.checkDate,dueDate:input.dueDate ?? null,description:input.description ?? '',excludedStudentIds:[...(input.excludedStudentIds ?? [])].sort()});
 export const previewTaskCreation = (input: CreateTaskInput): CreationPreview => taskTransaction(() => {
+  if(input.rewardProject)validateLink(input.rewardProject);
   const snapshot = roster(input);
   const duplicates = listTaskDetails().filter(({task}) => task.classId === input.classId && task.name === input.name && task.checkDate === input.checkDate).map(detail=>asListItem(detail));
   return {participants:snapshot.participants,duplicates,...signedPreview('create',{input:normalizedCreate(input),snapshot})};
@@ -73,10 +83,11 @@ export const createClassroomTask = (input: CreateTaskInput & {operationId:string
   const context = getWorkspaceContext();
   const hash = fingerprint({kind:'create',input:normalizedCreate(input),actorUserId:context.userId});
   const previous = replay(input.operationId,hash); if (previous) return previous as TaskDetail;
+  if(input.rewardProject)validateLink(input.rewardProject);
   const snapshot = roster(input);
   verifyPreview(input.previewToken,'create',{input:normalizedCreate(input),snapshot});
   const now = new Date().toISOString(); const taskId = randomUUID();
-  saveTask({id:taskId,classId:input.classId,className:snapshot.schoolClass.name,name:input.name,mode:input.mode,checkDate:input.checkDate,dueDate:input.dueDate ?? null,description:input.description ?? '',lifecycle:'active',metadataVersion:0,rosterVersion:0,activityRevision:1,createdAt:now,updatedAt:now});
+  saveTask({...(input.rewardProject?{rewardProject:input.rewardProject}:{}),id:taskId,classId:input.classId,className:snapshot.schoolClass.name,name:input.name,mode:input.mode,checkDate:input.checkDate,dueDate:input.dueDate ?? null,description:input.description ?? '',lifecycle:'active',metadataVersion:0,rosterVersion:0,activityRevision:1,createdAt:now,updatedAt:now});
   for (const student of snapshot.participants) saveParticipant(taskId,{...student,id:randomUUID(),exempt:false,version:0,result:null,currentEventId:null,firstResult:null});
   const operation: TaskOperation = {operationId:input.operationId,taskId,kind:'create',actorUserId:context.userId,source:'creation',committedAt:now,participantIds:[]};
   saveTaskEvent({id:randomUUID(),taskId,participantId:null,operationId:input.operationId,kind:'create',result:null,previousEventId:null,targetEventId:null,occurredAt:now,recordedAt:now,actorUserId:context.userId,source:'creation',reason:''});
@@ -92,7 +103,8 @@ export const listClassroomTasks = (filter: TaskListFilter = {}) => {
 };
 export const classroomTaskSummary = (classId?:string) => {
   const contexts=recordContexts();
-  const tasks = listTaskDetails().filter(({task}) => task.lifecycle === 'active' && (!classId || task.classId === classId)).map(detail=>asListItem(detail,contexts));
+  const scope=teacherClasses();
+  const tasks = listTaskDetails().filter(({task})=>{const t=scope.get(task.classId);return !t||(t.state==='active'&&t.start<=task.checkDate&&task.checkDate<=t.end)}).filter(({task}) => task.lifecycle === 'active' && (!classId || task.classId === classId)).map(detail=>asListItem(detail,contexts));
   return {tasks,negative:tasks.reduce((total,task) => total+task.counts.negative,0),unrecorded:tasks.reduce((total,task) => total+task.counts.unrecorded,0)};
 };
 export const studentClassroomTasks = (studentId:string) => {
@@ -140,6 +152,7 @@ export const applyClassroomOperation = (taskId:string,input:OperationInput):Oper
   const hash = fingerprint({taskId,input:request,actorUserId:context.userId});
   const previous = replay(input.operationId,hash,taskId); if (previous) return previous as OperationResult;
   const detail = requireTask(taskId); const task = {...detail.task}; const now = new Date().toISOString();
+  requireTeachingDate(task.classId,task.checkDate);
   const taskLevel = input.kind === 'metadata' || input.kind === 'lifecycle';
   if (taskLevel && (input.members || input.participantId || input.studentId)) fail('INVALID_TASK_OPERATION',400);
   if (task.lifecycle !== 'active' && input.kind !== 'lifecycle') fail('TASK_NOT_WRITABLE',409,'任务已结束或归档，本次未保存，请先恢复任务。');
@@ -164,6 +177,11 @@ export const applyClassroomOperation = (taskId:string,input:OperationInput):Oper
   const participants = members.map(member => validateMember(detail,input,member));
   if (input.kind === 'metadata') {
     if(input.checkDate!==undefined&&input.checkDate!==task.checkDate&&getRosterDatabase().prepare('SELECT task_id FROM classroom_quick_rounds WHERE task_id=?').get(taskId))fail('QUICK_DATE_FIXED',409,'这次检查的日期已用于自动续接，不能直接改日期。本次未修改；请在正确日期记录并撤销误记。');
+    if(input.rewardProject!==undefined && (task.rewardProject??null)!==input.rewardProject){
+      if(getRosterDatabase().prepare('SELECT 1 FROM classroom_quick_rounds WHERE task_id=?').get(taskId))fail('INVALID_PROJECT',409,'快速记录沿用原项目，无法重新关联。');
+      if(input.rewardProject)validateLink(input.rewardProject);
+      task.rewardProject=input.rewardProject;
+    }
     for (const key of ['name','checkDate','dueDate','description'] as const) if (input[key] !== undefined) Object.assign(task,{[key]:input[key]});
     task.metadataVersion++;
   }
@@ -186,6 +204,7 @@ export const applyClassroomOperation = (taskId:string,input:OperationInput):Oper
   if (input.kind === 'participation' || input.kind === 'exemption') task.rosterVersion++;
   task.activityRevision++; task.updatedAt=now; saveTask(task);
   const updated = requireTask(taskId); updated.operations.push(operation);
+  if (!taskLevel) studyPoints(updated,input.operationId);
   const result:OperationResult = {operationId:input.operationId,taskId,kind:input.kind,committedAt:now,detail:updated};
   saveTaskOperation(operation,hash,result); return result;
 });
@@ -201,8 +220,9 @@ const defaultProjects: RecordProject[] = [
 const rowProject = (row:{project_key:string;category:'study'|'behavior';label:string;mode:RecordProject['mode']}):RecordProject => ({key:row.project_key,label:row.label,category:row.category,mode:row.mode,positive:row.mode==='pass'?'通过':row.mode==='event'?'记一笔':'完成',negative:row.mode==='pass'?'未过':row.mode==='event'?'':'未完'});
 export const listRecordProjects = ():RecordProject[] => {
   getWorkspaceContext();
+  const hidden=hiddenProjects();
   const aliases=new Map((getRosterDatabase().prepare('SELECT project_key,label,version FROM classroom_project_names').all() as {project_key:string;label:string;version:number}[]).map(row=>[row.project_key,row]));
-  return [...defaultProjects,...(getRosterDatabase().prepare('SELECT * FROM classroom_record_projects ORDER BY created_at,project_key').all() as Parameters<typeof rowProject>[0][]).map(rowProject)].map(project=>({...project,label:aliases.get(project.key)?.label??project.label,version:aliases.get(project.key)?.version??0}));
+  return [...defaultProjects,...(getRosterDatabase().prepare('SELECT * FROM classroom_record_projects ORDER BY created_at,project_key').all() as Parameters<typeof rowProject>[0][]).map(rowProject)].map(project=>({...project,...(hidden.includes(project.key)?{hidden:true}:{}),label:aliases.get(project.key)?.label??project.label,version:aliases.get(project.key)?.version??0}));
 };
 export const createRecordProject = (input:CreateRecordProject):RecordProject => taskTransaction(()=>{
   getWorkspaceContext();const db=getRosterDatabase();
@@ -221,8 +241,20 @@ export const queryRecordProject = (id:string):RecordProject => {
   return row?resolveRecordProject(row.project_key):fail('PROJECT_NOT_FOUND',404,'查询时尚未找到项目。请稍后再查，或用原内容重试保存。');
 };
 export const resolveRecordProject = (key:string):RecordProject => listRecordProjects().find(p=>p.key===key) ?? fail('UNKNOWN_PROJECT',404,'找不到记录项目，本次未保存，请刷新项目列表。');
+function validateLink(key:string){
+ const project=resolveRecordProject(key);
+ if(project.hidden||project.category!=='study')fail('INVALID_PROJECT',409,'项目不可用，未保存，请重新选择学业项目。');
+}
+export function hideProject(key:string,hide:boolean){
+ const project=resolveRecordProject(key);
+ const user=getWorkspaceContext().userId;
+ const db=getRosterDatabase();
+ db.prepare(hide?'INSERT OR IGNORE INTO growth_hidden VALUES(?,?)':'DELETE FROM growth_hidden WHERE owner=? AND project=?').run(user,project.key);
+ return listRecordProjects();
+}
 const quickProject = (key:string) => {
   const project=resolveRecordProject(key);
+  if(project.hidden)fail('INVALID_PROJECT',409,'项目已停用，未保存，请刷新项目列表。');
   if(project.mode==='event'||project.category!=='study')return fail('INVALID_PROJECT',400,'该项目用于表现记录，请切换正确项目。');
   return {...project,mode:project.mode as 'completion'|'pass'};
 };
@@ -251,7 +283,7 @@ export const resolveLesson = (input:{scheduleItemId?:string;classId:string;check
   const row=getRosterDatabase().prepare("SELECT s.*,c.name AS current_class_name FROM schedule_items s JOIN classes c ON c.id=s.class_id WHERE s.id=? AND s.scope='teacher' AND s.item_type='class' AND c.status='active'").get(input.scheduleItemId) as {class_id:string;current_class_name:string;title:string;period:number;time_text:string;day:number}|undefined;
   const day=new Date(input.checkDate+'T00:00:00Z').getUTCDay()||7;
   if(!row||row.class_id!==input.classId||row.day!==day)fail('LESSON_CHANGED',409,'课表或班级已变化，本次未保存。请重新选择课程；原记录可从历史查看。');
-  return {scheduleItemId:input.scheduleItemId,checkDate:input.checkDate,classId:input.classId,className:row!.current_class_name,title:row!.title,period:row!.period,time:row!.time_text};
+  return {scheduleItemId:input.scheduleItemId,checkDate:input.checkDate,classId:input.classId,className:teacherClasses().get(input.classId)?.name??row!.current_class_name,title:row!.title,period:row!.period,time:row!.time_text};
 };
 const quickBinding=(input:QuickContextInput,round:number,participants:PreviewStudent[],lessonSnapshot?:LessonSnapshot)=>({classId:input.classId,projectKey:input.projectKey,checkDate:input.checkDate,round,participants,...(lessonSnapshot?{lessonSnapshot}:{})});
 export const readQuickContext = (input: QuickContextInput): QuickContext => taskTransaction(() => {

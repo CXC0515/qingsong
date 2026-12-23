@@ -1,3 +1,4 @@
+import {Calendar} from '../features/classes/Calendar';
 import qingsongLogo from '../assets/qingsong-logo.png';
 import ClassPicker from '../components/ClassPicker';
 import ResponsiveDialog from '../components/ResponsiveDialog';
@@ -96,8 +97,7 @@ export default function AppLayout({
   const currentGroup=navGroups.find(group=>group.items.some(item=>item.id===activePage));
   const currentItem=currentGroup?.items.find(item=>item.id===activePage);
   const sidebarPage = currentItem?.sidebarParent ?? activePage;
-  // Only the workbench uses the global class for its quick-entry defaults.
-  const showGlobalClassPicker=activePage==='workbench';
+  const [past,setPast]=useState(false);
   const avatar=(teacherProfile.nickname.trim()||teacherProfile.realName.trim()||'师')[0];
   const accountButton=(compact=false)=><button type="button" onClick={()=>setAccountMenuOpen(true)} aria-label="账号菜单" aria-haspopup="dialog" aria-expanded={accountMenuOpen} className={compact?'qs-account-trigger qs-account-compact':'qs-account-trigger'}>
     <span className="qs-avatar">{avatar}</span>{!compact&&<span className="min-w-0"><strong>{teacherProfile.nickname||teacherProfile.realName}</strong><small>{accountEmail}</small></span>}<ChevronDown className="h-4 w-4 shrink-0"/>
@@ -123,17 +123,20 @@ export default function AppLayout({
         </nav>
         <div className="qs-sidebar-footer">
           {pendingReviewCount>0&&<p className="qs-sidebar-status"><HelpCircle className="h-3.5 w-3.5 shrink-0"/><span>待复核 {pendingReviewCount} 条</span></p>}
+          <div className="cal-switch">
+          <button type="button" aria-label="查看历届学期" onClick={()=>{setMobileNavOpen(false);setPast(true)}}>{selectedClass?.term||'历届学期'} <ChevronDown size={14}/></button>
+          {selectedClass&&<ClassPicker classes={classes.filter(c=>c.status==='active')} value={selectedClass.id} onChange={id=>{onSelectClass(id);setMobileNavOpen(false)}} label="切换班级"/>}
+          </div>
+          {past&&<Calendar historyOnly classes={classes} close={()=>setPast(false)} refresh={()=>{}}/>}
           {accountButton()}
         </div>
       </aside>
       <div className="qs-main-shell">
         <header className="qs-topbar">
           <button type="button" className="qs-nav-open" aria-label="打开导航" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(true)}><Menu className="h-5 w-5"/></button>
-          <div className="qs-breadcrumb"><span>{currentGroup?.items.length===1?'青松教师':currentGroup?.label}</span><span aria-hidden="true">/</span><strong>{currentGroup?.items.length===1?currentGroup.label:currentItem?.label}</strong></div>
           {isLibraryWorkspace&&<div className="qs-mobile-top-tools"><button type="button" aria-label="知识图谱" onClick={()=>selectPage('knowledge-graph')}><Network className="h-4 w-4"/></button><button type="button" aria-label="资料编辑" onClick={()=>selectPage('library-editor')}><Boxes className="h-4 w-4"/></button></div>}
           {activePage==='schedule'&&<div className="qs-mobile-top-tools"><button type="button" aria-label="课表" onClick={()=>onSelectScheduleSection('schedule')} aria-pressed={scheduleSection==='schedule'}><CalendarDays className="h-4 w-4"/></button><button type="button" aria-label="日程" onClick={()=>onSelectScheduleSection('reminders')} aria-pressed={scheduleSection==='reminders'}><Bell className="h-4 w-4"/></button><button type="button" aria-label="更多课表操作" onClick={onOpenScheduleTools}><MoreHorizontal className="h-4 w-4"/></button></div>}
           <div ref={headerContextRef} className="qs-topbar-context"/>
-          {showGlobalClassPicker&&<div className="qs-topbar-class"><ClassPicker classes={classes.filter(c=>c.status==='active')} value={selectedClassId} onChange={onSelectClass} label="选择快捷入口班级"/></div>}
           <div className="qs-mobile-account">{accountButton(true)}</div>
         </header>
         <div ref={taskLayout} className="qs-task-layout"><div className="qs-task-columns" data-assistant-open={assistantOpen} data-page={activePage}>

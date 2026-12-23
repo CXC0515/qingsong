@@ -1,8 +1,9 @@
+import {GrowthError} from '../services/growth/ledger';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { renderClassroomRewardsHtml } from '../services/classroom/classroomRewardsHtml';
 import { rewardStore } from '../repositories/classroomRewardsRepository';
-import { activitySchema, catalogueSchema, dateSchema, idSchema, importSchema, nameSchema, noteSchema, poolSchema } from '../schemas/classroomRewards';
+import { activitySchema, dateSchema, idSchema, importSchema, nameSchema, noteSchema, poolSchema } from '../schemas/classroomRewards';
 import { changeReward, createActivity, drawOnline, endOnline, finishOnline, getActivityDetail, importRounds, savePackage, RewardError } from '../services/classroom/classroomRewardsService';
 
 const router = Router();
@@ -10,6 +11,7 @@ const base = '/classroom-rewards';
 const read = (run: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
   try { res.json(run(req, res)); }
   catch (error) {
+    if(error instanceof GrowthError){res.status(409).json({message:error.message+'。本次未保存。'});return;}
     if (error instanceof RewardError) { res.status(error.status).json({ message: error.message }); return; }
     if (error instanceof z.ZodError) {
       res.status(422).json({ message: '输入或文件格式无效，本次未保存。请检查配置或重新选择青松导出的记录。' });
@@ -24,11 +26,6 @@ router.post(base + '/packages', read(req => savePackage(z.object({
   id: idSchema, name: nameSchema, pool: poolSchema, revision: z.number().int().nonnegative(),
 }).parse(req.body))));
 router.get(base + '/catalogue', read(() => rewardStore.catalogue()));
-router.post(base + '/catalogue', read(req => {
-  const prize = catalogueSchema.parse(req.body);
-  rewardStore.saveCatalogue(prize);
-  return prize;
-}));
 router.get(base + '/activities', read(req => rewardStore.activities(
   idSchema.optional().parse(req.query.classId) ?? '',
   dateSchema.optional().parse(req.query.from) ?? '0000-01-01',

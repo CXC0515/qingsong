@@ -1,4 +1,5 @@
-﻿import { GlassButton } from '../../components/glass/Glass';
+﻿import { GrowthPreview } from '../growth/Trees';
+import { GlassButton } from '../../components/glass/Glass';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -17,6 +18,7 @@ import { taskApi } from '../../services/classroomTaskApi';
 
 interface StudentProfileV2Props {
   active: boolean;
+  onGrowth:(id:string,pupil:string)=>void;
   onOpenRewardActivity: (id: string) => void;
   onOpenClassroomTask: (taskId: string, studentId: string) => void;
   students: Student[];
@@ -48,7 +50,7 @@ const statusStyle = {
 
 export default function StudentProfileV2({
   active,
-  onOpenRewardActivity,
+  onGrowth,onOpenRewardActivity,
   onOpenClassroomTask,
   students,
   committeeRoles,
@@ -152,7 +154,7 @@ export default function StudentProfileV2({
               返回学生列表
             </button>
             <h2 className="text-2xl font-black text-slate-900 dark:text-slate-50">{selectedStudent.name} 的学生画像</h2>
-            <p className="text-sm text-slate-500 mt-1">{selectedStudent.className} · 学号 {selectedStudent.studentNo}</p>
+            <p className="text-sm text-slate-500 mt-1">{selectedStudent.className}　学号 {selectedStudent.studentNo}</p>
           </div>
           <GlassButton onClick={() => onEditStudent(selectedStudent.id)} variant="primary" className="px-4 py-2 text-sm font-bold flex items-center gap-1.5 transition-all">
             <Edit3 className="w-4 h-4" />
@@ -162,10 +164,11 @@ export default function StudentProfileV2({
 
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5">
           <section className="space-y-5">
+            <GrowthPreview key={selectedStudent.id} active={active} cls={selectedStudent.classId} id={selectedStudent.id} open={()=>onGrowth(selectedStudent.classId,selectedStudent.id)}/>
             <StudentRewardRecords key={selectedStudent.id} studentId={selectedStudent.id} onActivity={onOpenRewardActivity} />
             <div className="glass-panel space-y-3 rounded-[24px] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">近期学习与课堂记录</h3><div className="flex gap-2">{[7,30].map(n=><button key={n} className={action} aria-pressed={days===n} onClick={()=>setDays(n)}>近{n}天{days===n?' ✓':''}</button>)}</div></div>
-              <p className="text-xs text-slate-500">{from} 至 {endDate} · 只汇总教师记录，可查看来源；没有记录不代表没有表现。</p>
+              <p className="text-xs text-slate-500">{from} 至 {endDate}　只汇总教师记录，可查看来源；没有记录不代表没有表现。</p>
               {visibleTasks&&<p className="text-sm">应参与检查 {periodTasks.length}次 · 当前完成／通过 {taskCounts.positive}次（其中后来补做／补测通过 {taskCounts.retest}次） · 明确未完成／未过 {taskCounts.negative}次 · 未记录 {taskCounts.unrecorded}次</p>}
               {behaviorError&&<p role="alert" className="text-sm text-amber-800">{behaviorError}<button className={action+' ml-2'} onClick={()=>setBehaviorRetry(n=>n+1)}>重试</button></p>}
               {!currentBehavior&&!behaviorError&&<p role="status" className="text-sm text-slate-500">正在读取表现记录…</p>}

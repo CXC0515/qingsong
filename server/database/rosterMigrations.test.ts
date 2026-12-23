@@ -7,6 +7,11 @@ import { runRosterMigrations } from './rosterMigrations';
 
 function removeRewardTables(database: Database.Database) {
   database.exec(`
+    DROP TABLE growth_counts; DROP TABLE growth_hidden; DROP TABLE growth_policies; DROP TABLE growth_products; DROP TRIGGER growth_transfer; DROP TABLE growth_departures; DROP TABLE growth_rule_versions;
+    DROP TABLE teaching_terms; DROP TABLE academic_terms; DROP TABLE term_transitions; DROP TABLE expired_rewards;
+    DROP TABLE growth_draws; DROP TABLE growth_stock_events; DROP TABLE growth_inventory;
+    DROP TABLE growth_orders; DROP TABLE growth_operations; DROP VIEW growth_accounts;
+    DROP TABLE growth_ledger; DROP TABLE growth_seasons; DROP TABLE growth_activation;
     DROP TABLE classroom_reward_events;
     DROP TABLE classroom_rewards;
     DROP TABLE classroom_reward_rounds;
@@ -31,6 +36,7 @@ test('migration 11 removes the obsolete class teacher column without losing clas
     INSERT INTO classes VALUES ('class-1', '七年级 1 班', '七年级', '2026 秋季学期', '李老师', '旧任课教师', 'active');
     CREATE TABLE classroom_layouts (class_id TEXT PRIMARY KEY,row_count INTEGER,column_count INTEGER,updated_at TEXT);
     CREATE TABLE classroom_seats (class_id TEXT,seat_index INTEGER,student_id TEXT);
+    CREATE TABLE class_memberships(class_id TEXT,student_id TEXT,student_no TEXT,status TEXT);
     PRAGMA user_version = 10;
   `);
 
@@ -41,7 +47,7 @@ test('migration 11 removes the obsolete class teacher column without losing clas
   assert.deepEqual(database.prepare('SELECT id, name, head_teacher FROM classes').get(), {
     id: 'class-1', name: '七年级 1 班', head_teacher: '李老师'
   });
-  assert.equal(database.pragma('user_version', { simple: true }), 22);
+  assert.equal(database.pragma('user_version', { simple: true }), 26);
   database.close();
 });
 
@@ -51,7 +57,7 @@ test('migration 12 adds classroom task tables without changing roster and reopen
  runRosterMigrations(database);
  assert.equal((database.prepare('SELECT COUNT(*) AS count FROM classes').get() as {count:number}).count,1);
  for(const name of ['classroom_tasks','classroom_task_participants','classroom_task_operations','classroom_task_events']) assert.equal((database.prepare('SELECT COUNT(*) AS count FROM '+name).get() as {count:number}).count,0);
- assert.equal(database.pragma('user_version',{simple:true}),22);assert.deepEqual(database.pragma('foreign_key_check'),[]);database.close();
+ assert.equal(database.pragma('user_version',{simple:true}), 26);assert.deepEqual(database.pragma('foreign_key_check'),[]);database.close();
 });
 
 
@@ -63,7 +69,7 @@ test('migration 15 upgrades v14 without rewriting existing projects, rounds or e
  const tables=['classes','students','classroom_record_projects','classroom_tasks','classroom_quick_rounds','classroom_behavior_events'];
  const before=tables.map(table=>db.prepare('SELECT * FROM '+table).all());runRosterMigrations(db);runRosterMigrations(db);
  assert.deepEqual(tables.map(table=>db.prepare('SELECT * FROM '+table).all()),before);
- assert.equal(db.pragma('user_version',{simple:true}),22);assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');db.close();
+ assert.equal(db.pragma('user_version',{simple:true}), 26);assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');db.close();
 });
 
 test('v17 retains v16 roster and seats while extending the podium range',()=>{
@@ -89,7 +95,7 @@ test('v22 adds reward tables and preserves the v21 roster', () => {
   runRosterMigrations(db);
   runRosterMigrations(db);
   assert.deepEqual(db.prepare('SELECT * FROM classes').get(), before);
-  assert.equal(db.pragma('user_version', { simple: true }), 22);
+  assert.equal(db.pragma('user_version', { simple: true }), 26);
   assert.deepEqual(db.prepare('SELECT * FROM classroom_rewards').all(), []);
   assert.deepEqual(db.pragma('foreign_key_check'), []);
   db.close();

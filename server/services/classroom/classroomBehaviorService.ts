@@ -1,15 +1,17 @@
+import { behaviorPoints } from '../growth/ledger';
 import { createHash, randomUUID } from 'node:crypto';
 import { getRosterDatabase } from '../../database/rosterDatabase';
 import { getWorkspaceContext } from '../../context/workspaceContext';
 import { behaviorEvents, findBehaviorOperation, insertBehaviorEvent } from '../../repositories/classroomBehaviorRepository';
 import type { BehaviorEvent, BehaviorInput, BehaviorRoundContext, BehaviorRounds } from '../../../src/domain/classroomBehavior';
-import { resolveRecordProject, resolveLesson, ClassroomTaskError } from './classroomTaskService';
+import { requireTeachingDate, resolveRecordProject, resolveLesson, ClassroomTaskError } from './classroomTaskService';
 export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDatabase().transaction(()=>{
   const actorUserId=getWorkspaceContext().userId;
   const hash=createHash('sha256').update(JSON.stringify([actorUserId,input.studentId,input.classId,input.kind,input.note,input.occurredDate,input.targetId??null,...(input.scheduleItemId?[input.scheduleItemId]:[]),...((input.round??1)>1?[input.round]:[])])).digest('hex');
   const old=findBehaviorOperation(input.operationId);
   if(old){if(old.fingerprint!==hash)throw new ClassroomTaskError('OPERATION_ID_CONFLICT',409,'这笔编号已用于其他记录，本次未保存，请核对。');return JSON.parse(old.data_json);}
   const db=getRosterDatabase();
+  requireTeachingDate(input.classId,input.occurredDate);
   let name:string; let projectLabel:string;
   if(input.targetId){
     const row=db.prepare('SELECT data_json FROM classroom_behavior_events WHERE id=? AND target_id IS NULL').get(input.targetId) as {data_json:string}|undefined;
@@ -19,7 +21,7 @@ export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDa
     name=target.studentName;projectLabel=target.projectLabel??resolveRecordProject(target.kind).label;
   }else{
     const project=resolveRecordProject(input.kind);
-    if(project.category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'该项目不是表现项目，本次未保存。');
+    if(project.hidden||project.category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'该项目不是表现项目，本次未保存。');
     projectLabel=project.label;
     const student=db.prepare("SELECT s.name FROM class_memberships m JOIN students s ON s.id=m.student_id JOIN classes c ON c.id=m.class_id WHERE m.class_id=? AND m.student_id=? AND m.status='active' AND c.status='active'").get(input.classId,input.studentId) as {name:string}|undefined;
     if(!student)throw new ClassroomTaskError('STUDENT_NOT_IN_CLASS',404,'学生当前不在本班有效名单内，本次未保存，请刷新名册。');
@@ -29,7 +31,7 @@ export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDa
     throw new ClassroomTaskError('ROUND_NOT_FOUND',409,'这轮尚未建立，本笔未保存，请重新读取轮次。');
   const lessonSnapshot=input.targetId?undefined:resolveLesson({scheduleItemId:input.scheduleItemId,classId:input.classId,checkDate:input.occurredDate});
   const event:BehaviorEvent={round:input.round??1,...(input.scheduleItemId?{scheduleItemId:input.scheduleItemId,lessonSnapshot}:{}),id:randomUUID(),operationId:input.operationId,studentId:input.studentId,studentName:name,classId:input.classId,kind:input.kind,projectLabel,note:input.note,occurredDate:input.occurredDate,recordedAt:new Date().toISOString(),actorUserId,targetId:input.targetId??null,retracted:false};
-  insertBehaviorEvent(event,hash); return event;
+  insertBehaviorEvent(event,hash); behaviorPoints(event); return event;
 })();
 export const queryBehaviorOperation = (id:string):BehaviorEvent => {
   const found=findBehaviorOperation(id);if(!found)throw new ClassroomTaskError('OPERATION_NOT_FOUND',404,'暂未查到这笔，请保留原操作并稍后核对。');return JSON.parse(found.data_json);
@@ -54,6 +56,7 @@ export const newBehaviorRound = (input:BehaviorRoundContext & {operationId:strin
   }
   if(resolveRecordProject(input.kind).category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'这不是表现项目，未新建轮次。');
   if(!db.prepare("SELECT id FROM classes WHERE id=? AND status='active'").get(input.classId))throw new ClassroomTaskError('CLASS_NOT_FOUND',404,'班级当前不可记录，未新建轮次，请检查班级。');
+  requireTeachingDate(input.classId,input.occurredDate);
   resolveLesson({scheduleItemId:input.scheduleItemId,classId:input.classId,checkDate:input.occurredDate});
   const current=behaviorRounds(input);
   if(current.round!==input.basedOn)throw new ClassroomTaskError('ROUND_CHANGED',409,'轮次已被其他窗口更新，本次未新建，请重新读取后核对。');

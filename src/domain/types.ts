@@ -132,6 +132,7 @@ export interface WeaknessEvidence {
 }
 
 export interface SchoolClass {
+  teachingState?:string;
   id: string;
   name: string;
   grade: string;

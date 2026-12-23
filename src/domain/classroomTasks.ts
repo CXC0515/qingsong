@@ -4,6 +4,7 @@ export type TaskResult = 'positive' | 'negative';
 export type TaskLifecycle = 'active' | 'ended' | 'archived';
 export type TaskOperationKind = 'initial' | 'retest' | 'correct' | 'retract' | 'participation' | 'exemption' | 'metadata' | 'lifecycle';
 export interface ClassroomTask {
+  rewardProject?:string|null;
   id: string; classId: string; className: string; name: string; mode: TaskMode; checkDate: string;
   dueDate: string | null; description: string; lifecycle: TaskLifecycle; previousLifecycle?: TaskLifecycle;
   metadataVersion: number; rosterVersion: number; activityRevision: number; createdAt: string; updatedAt: string;
@@ -20,9 +21,9 @@ export interface TaskEvent {
 }
 export interface TaskOperation { operationId: string; taskId: string; kind: TaskOperationKind | 'create'; actorUserId: string; source: string; committedAt: string; participantIds: string[]; }
 export interface TaskCounts { positive: number; negative: number; unrecorded: number; exempt: number; total: number; required: number; rate: number | null; }
-export interface TaskDetail { task: ClassroomTask; participants: TaskParticipant[]; counts: TaskCounts; events: TaskEvent[]; operations: TaskOperation[]; }
+export interface TaskDetail { quickProject?:string; task: ClassroomTask; participants: TaskParticipant[]; counts: TaskCounts; events: TaskEvent[]; operations: TaskOperation[]; }
 export interface TaskListItem extends ClassroomTask { counts: TaskCounts; round?: number; projectKey?:string; currentProjectLabel?:string; lessonSnapshot?:LessonSnapshot; }
-export interface CreateTaskInput { classId: string; name: string; mode: TaskMode; checkDate: string; dueDate?: string | null; description?: string; excludedStudentIds?: string[]; }
+export interface CreateTaskInput { rewardProject?:string|null; classId: string; name: string; mode: TaskMode; checkDate: string; dueDate?: string | null; description?: string; excludedStudentIds?: string[]; }
 export interface PreviewStudent { studentId: string; membershipId: string; name: string; studentNo: string; enrollmentStatus: string; included: boolean; }
 export interface CreationPreview { participants: PreviewStudent[]; duplicates: TaskListItem[]; previewToken: string; expiresAt: string; }
 export interface OperationMember { participantId: string; expectedVersion: number; result?: TaskResult; targetEventId?: string; included?: boolean; exempt?: boolean; }
@@ -30,7 +31,7 @@ export interface OperationInput {
   operationId: string; kind: TaskOperationKind; source?: string; reason?: string; occurredAt?: string;
   participantId?: string; studentId?: string; expectedVersion?: number; result?: TaskResult; targetEventId?: string; included?: boolean; exempt?: boolean;
   expectedMetadataVersion?: number; expectedRosterVersion?: number; lifecycle?: TaskLifecycle;
-  name?: string; checkDate?: string; dueDate?: string | null; description?: string;
+  rewardProject?:string|null; name?: string; checkDate?: string; dueDate?: string | null; description?: string;
   members?: OperationMember[]; previewToken?: string;
 }
 export interface OperationPreview { members: OperationMember[]; conflicts: Array<{participantId: string; code: string}>; previewToken: string | null; expiresAt: string; }
@@ -74,6 +75,7 @@ export interface QuickRecordInput extends QuickContextInput {
 }
 
 export interface RecordProject {
+  hidden?: boolean;
   key: string; label: string; version?: number; category: 'study' | 'behavior'; mode: TaskMode | 'event';
   positive: string; negative: string;
 }

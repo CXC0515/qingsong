@@ -1,3 +1,4 @@
+import { growthMigration } from './growthMigration';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -490,6 +491,29 @@ migrations.push({version:22,sql:`
   CREATE INDEX classroom_reward_event_lookup ON classroom_reward_events (reward_id);
 `});
 
+import { calendarMigration } from './calendarMigration';
+migrations.push(growthMigration,calendarMigration, {
+  version: 25,
+  sql: 'ALTER TABLE growth_orders ADD COLUMN grantReason TEXT;',
+}, {
+  version: 26,
+  sql: `
+    CREATE TABLE growth_policies(owner TEXT, scope TEXT, policy TEXT NOT NULL, PRIMARY KEY(owner,scope));
+    CREATE TABLE growth_hidden(owner TEXT, project TEXT, PRIMARY KEY(owner,project));
+    CREATE TABLE growth_counts(season TEXT REFERENCES growth_seasons(id), student TEXT, project TEXT, event TEXT, valid INTEGER, needed INTEGER, points INTEGER, batch TEXT, PRIMARY KEY(season,event));
+    CREATE INDEX growth_progress ON growth_counts(season,student,project,valid,batch);
+    CREATE TABLE growth_products(owner TEXT, prize TEXT, price INTEGER, drawable INTEGER, archived INTEGER, PRIMARY KEY(owner,prize));
+    INSERT OR IGNORE INTO growth_products
+      SELECT s.owner,o.key,json_extract(s.config,'$.costs['||o.value||']'),o.key!='ticket',0
+      FROM growth_seasons s,json_each(s.config,'$.offers') o WHERE s.snapshot IS NULL ORDER BY s.rowid DESC;
+    INSERT OR IGNORE INTO growth_policies
+      SELECT owner,'',json_object('enabled',json('false'),'items',json_group_object(k,json_object('every',1,'points',n,'active',json('true'))))
+      FROM (SELECT s.owner,j.key k,max(j.value) n FROM growth_seasons s,json_each(s.config,'$.scores') j
+        WHERE s.snapshot IS NULL AND j.value>0 GROUP BY s.owner,j.key) GROUP BY owner;
+    UPDATE growth_seasons SET config=json_remove(json_set(config,'$.costs',CASE WHEN json_extract(config,'$.costs')='[5,10,20]' THEN json('[5,10,15]') ELSE json_extract(config,'$.costs') END),'$.scores','$.offers')
+      WHERE snapshot IS NULL;
+  `,
+});
 export const runRosterMigrations = (database: Database.Database) => {
   const currentVersion = database.pragma('user_version', { simple: true }) as number;
   const pending = migrations.filter(migration => migration.version > currentVersion);

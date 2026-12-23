@@ -53,6 +53,7 @@ export interface Round {
 }
 export type Pending = Omit<Round, 'resolvedAt' | 'outcome'>;
 export interface Activity {
+  useTickets?: boolean;
   id: string;
   source: 'online' | 'offline';
   kitId: string | null;
@@ -69,6 +70,7 @@ export interface Activity {
   endedAt?: string;
 }
 export interface Reward {
+  expired?:boolean;
   id: string;
   activityId: string;
   activityName: string;

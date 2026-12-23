@@ -1,5 +1,10 @@
+import Growth from '../growth/Growth';
+import {Pine,Cone} from '../growth/Trees';
+import {stageOf,type GrowthView} from '../../domain/growth';
+import {readGrowth} from '../../services/growthApi';
+import { GrowthPreview } from '../growth/Trees';
+import { ClassroomViews } from '../growth/Controls';
 import { GlassButton } from '../../components/glass/Glass';
-import ClassPicker from '../../components/ClassPicker';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -45,6 +50,7 @@ interface VirtualClassroomProps {
   selectedClassId: string;
   onSelectClass: (classId: string) => void;
   onCreateClass: () => void;
+  focusPupil?:string; onGrowth:(id:string,pupil?:string,detail?:boolean)=>void;
   onOpenClassroomRewards: (classId: string) => void;
   onOpenClassroomTasks: (classId: string) => void;
   onManageStudent: (studentId: string) => void;
@@ -73,7 +79,7 @@ export default function VirtualClassroom({
   selectedClassId,
   onSelectClass,
   onCreateClass,
-  onOpenClassroomRewards,
+  onGrowth,focusPupil,onOpenClassroomRewards,
   onOpenClassroomTasks,
   onManageStudent,
   onViewStudentProfile,
@@ -92,6 +98,8 @@ export default function VirtualClassroom({
   const [undoLayout, setUndoLayout] = useState<ClassroomLayout | null>(null);
   const [layout, setLayout] = useState<ClassroomLayout | null>(null);
   const [draft, setDraft] = useState<ClassroomLayout | null>(null);
+  const [focused, focus] = useState(focusPupil);
+  useEffect(()=>focus(focusPupil),[selectedClassId,focusPupil]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [placementStudentId, setPlacementStudentId] = useState<string | null>(null);
   const [observationText, setObservationText] = useState('');
@@ -113,6 +121,22 @@ export default function VirtualClassroom({
   const studentById = useMemo(() => new Map(classStudents.map(student => [student.id, student])), [classStudents]);
   const activeLayout = draft ?? layout;
   const editMode = Boolean(draft);
+  const [forest,setForest]=useState(false);
+  const [trees,refreshTrees]=useState<GrowthView>();
+  const [series,refreshSeries]=useState(0);
+  const [treeError,setTreeError]=useState(false);
+  useEffect(()=>{
+    const guard=(e:Event)=>{if(editMode&&(saving||!window.confirm('切换班级会放弃座位草稿，继续吗？')))e.preventDefault()};
+    window.addEventListener('qs-before-class-change',guard);return()=>window.removeEventListener('qs-before-class-change',guard)
+  },[editMode,saving]);
+  useEffect(()=>{refreshTrees(undefined);setTreeError(false)},[effectiveClassId]);
+  useEffect(()=>{
+    if(!forest||!effectiveClassId)return;
+    let live=true,seq=0;
+    const reload=()=>{const n=++seq;readGrowth(effectiveClassId,'',true).then(v=>{if(live&&n===seq){refreshTrees(v);setTreeError(false)}}).catch(()=>{if(live&&n===seq)setTreeError(true)})};
+    reload();const interval=setInterval(reload,expandedSeats?3000:15000);
+    return()=>{live=false;clearInterval(interval)};
+  },[forest,effectiveClassId,series,expandedSeats]);
   const studentIdBySeatIndex = useMemo(
     () => new Map((activeLayout?.seats ?? []).map(seat => [seat.seatIndex, seat.studentId])),
     [activeLayout]
@@ -460,18 +484,23 @@ export default function VirtualClassroom({
 
   const renderSeatBoard = (expanded = false) => {
     if (!activeLayout) return null;
-    const rowHeight = expanded ? 44 : 64;
+    const rowHeight = expanded ? 64 : 72;
     const columnWidth = expanded ? 76 : 82;
     const boardMinWidth = Math.max(activeLayout.columnCount * columnWidth + 46, activeLayout.columnCount * 74 + (activeLayout.columnCount - 1) * 8 + 46);
     const renderSeat = (seatIndex: number, label: string) => {
                 const studentId = studentIdBySeatIndex.get(seatIndex);
                 const student = studentId ? studentById.get(studentId) : undefined;
+                const tree=forest?trees?.students.find(p=>p.id===studentId):undefined;
+                const cap=trees&&tree?trees.rules.costs.filter(c=>tree.balance>=c).length-1:-1;
                 const isPlacement = student?.id === placementStudentId;
                 return (
                   <button
                     type="button"
                     key={seatIndex}
-                    onClick={() => handleSeatClick(seatIndex)}
+                    data-tree={forest||undefined}
+                    disabled={forest&&!student}
+                    style={student && !editMode && student.id===focused ? {outline:'2px solid var(--gro-focus, #218358)',outlineOffset:'-2px'}:undefined}
+                    onClick={() => {if(!editMode)focus(studentId);handleSeatClick(seatIndex)}}
                     className={`relative flex min-h-0 overflow-hidden rounded-md border p-1.5 text-center transition-colors ${
                       student
                         ? isPlacement
@@ -483,7 +512,9 @@ export default function VirtualClassroom({
                     }`}
                     aria-label={student ? `${label}，${student.name}，${student.studentNo}` : `${label}，空位`}
                   >
-                    {student ? (
+                    {forest&&student?<span className="cal-tree">
+                    {trees&&tree&&<Pine stage={stageOf(trees.rules,tree.total)}/>}
+                    {cap>=0&&<Cone tier={cap}/>}<span>{student.name}</span></span>:student ? (
                       <span className="m-auto flex min-w-0 flex-col items-center justify-center leading-tight">
                         <span className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${statusMeta[student.status].dot}`} />
                         <span className="max-w-full truncate text-xs font-bold text-slate-800 dark:text-slate-100">{student.name}</span>
@@ -497,7 +528,7 @@ export default function VirtualClassroom({
                 );
     };
     return (
-      <div className={`relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950/40 ${expanded ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
+      <div data-meadow={forest||undefined} className={`relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-200 bg-slate-50 dark:border-zinc-800 dark:bg-zinc-950/40 ${expanded ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
         {!expanded && (
           <GlassButton containerClassName="absolute right-2 top-2 z-10 h-11 w-11" type="button" onClick={openExpandedSeats} aria-label="放大座位图" title="放大座位图" variant="secondary" className="grid place-items-center backdrop-blur">
             <Maximize2 className="h-5 w-5" />
@@ -582,14 +613,14 @@ export default function VirtualClassroom({
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
             <GraduationCap className="h-5 w-5 text-emerald-700" />
-            {activeClass.name}座位图
+            {activeClass.name}
           </h2>
-          <p className="mt-1 text-xs text-slate-500">已安排 {activeLayout?.seats.length ?? 0} 人 · 待安排 {unassignedStudents.length} 人</p>
+          <p className="mt-1 text-xs text-slate-500">已安排 {activeLayout?.seats.length ?? 0} 人　待安排 {unassignedStudents.length} 人</p>
         </div>
         <div className="qs-classroom-tools">
           {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomTasks(effectiveClassId)} variant="primary" containerClassName="qs-classroom-record-action" className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold"><BookOpen className="h-4 w-4" />记录本班课堂任务</GlassButton>}
+          {!editMode && <ClassroomViews forest={forest} change={()=>setForest(!forest)}/>}
           {!editMode && <GlassButton type="button" onClick={() => onOpenClassroomRewards(effectiveClassId)} className="min-h-11 px-3 text-sm">课堂抽奖</GlassButton>}
-          <ClassPicker disabled={saving} classes={classes.filter(c=>c.status==='active')} value={effectiveClassId} onChange={id=>{if(!editMode||window.confirm('座位修改尚未保存，切换班级将放弃修改。继续切换吗？'))onSelectClass(id);}}/>
 
           {editMode ? (
             <>
@@ -627,7 +658,7 @@ export default function VirtualClassroom({
                 onClick={() => {
                   if (!layout) return;
                   setSelectedStudentId(null);
-                  setDraft(cloneLayout(layout));
+                  setForest(false);setDraft(cloneLayout(layout));
                   setShowLayoutSettings(false);
                   setShowArrangeMore(false);
                   setUndoLayout(null);
@@ -669,6 +700,7 @@ export default function VirtualClassroom({
               </div>
             )}
 
+            {forest&&treeError&&<button onClick={()=>refreshSeries(i=>i+1)}>成长记录未能刷新，点此重试</button>}
             {renderSeatBoard()}
 
             <div className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
@@ -686,11 +718,11 @@ export default function VirtualClassroom({
       )}
 
       {expandedSeats && createPortal(
-        <section role="dialog" aria-modal="true" aria-label={`${activeClass.name}座位图放大预览`} className="fixed inset-0 z-[70] flex min-h-0 flex-col bg-white p-[env(safe-area-inset-top)_env(safe-area-inset-right)_env(safe-area-inset-bottom)_env(safe-area-inset-left)] dark:bg-zinc-950">
+        <section role="dialog" aria-modal="true" aria-label={`${activeClass.name}放大预览`} className="fixed inset-0 z-[70] flex min-h-0 flex-col bg-white p-[env(safe-area-inset-top)_env(safe-area-inset-right)_env(safe-area-inset-bottom)_env(safe-area-inset-left)] dark:bg-zinc-950">
           <header className="flex min-h-12 shrink-0 items-center gap-3 border-b border-slate-200 px-3 dark:border-zinc-800 sm:px-5">
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-black text-slate-900 dark:text-slate-100 sm:text-base">{activeClass.name}座位图</h2>
-              <p className="text-xs text-slate-500">讲台视角 · {editMode ? '排座草稿，点击座位继续换位' : `已安排 ${activeLayout.seats.length} 人`}</p>
+              <h2 className="truncate text-sm font-black text-slate-900 dark:text-slate-100 sm:text-base">{activeClass.name}</h2>
+              <p className="text-xs text-slate-500">讲台视角　{editMode ? '排座草稿，点击座位继续换位' : `已安排 ${activeLayout.seats.length} 人`}</p>
             </div>
             <GlassButton type="button" autoFocus onClick={closeExpandedSeats} aria-label="退出放大预览" variant="secondary" containerClassName="ml-auto h-11 w-11 shrink-0" className="grid place-items-center">
               <Minimize2 className="h-5 w-5" />
@@ -735,7 +767,7 @@ export default function VirtualClassroom({
       </ResponsiveDialog>}
       {selectedStudent && !editMode && (
         <ResponsiveDialog sideOnMedium compactFull title={`${selectedStudent.name}的学生画像`}
-          subtitle={`${selectedStudent.studentNo} · ${selectedStudent.className}`}
+          subtitle={`${selectedStudent.studentNo}　${selectedStudent.className}`}
           busy={submittingObservation} onClose={() => setSelectedStudentId(null)}
           footer={<div className="grid w-full grid-cols-2 gap-2">
               <GlassButton
@@ -756,6 +788,7 @@ export default function VirtualClassroom({
               </GlassButton>
           </div>}
         >
+          {forest?<Growth inline detail student={selectedStudent.id} initialClassId={effectiveClassId} classes={classes} back={()=>setSelectedStudentId(null)} seats={()=>{}} draw={onOpenClassroomRewards} changed={()=>refreshSeries(i=>i+1)}/>:<GrowthPreview active cls={effectiveClassId} id={selectedStudent.id} open={()=>onGrowth(effectiveClassId,selectedStudent.id,true)}/>}
           {selectedStudent.committeeRoleIds.map(roleId => committeeRoleById.get(roleId)).filter(Boolean).map(roleName => <span key={roleName} className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-1 text-xs text-amber-800"><Award className="h-3 w-3" />{roleName}</span>)}
               <div className="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 text-xs dark:bg-zinc-800/40">
                 <div><span className="text-slate-400">学情状态</span><p className="mt-1"><span className={`inline-flex rounded border px-2 py-1 font-semibold ${statusMeta[selectedStudent.status].badge}`}>{statusMeta[selectedStudent.status].label}</span></p></div>

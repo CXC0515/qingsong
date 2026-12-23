@@ -25,7 +25,8 @@ export const getTaskDetail = (id: string): TaskDetail | null => taskTransaction(
     const participant = read<TaskParticipant>(row);
     return {...participant,...reduceTaskParticipant(events.filter(event => event.participantId === participant.id))};
   });
-  return {task,events,operations,participants,counts:countTaskParticipants(participants)};
+  const quick=db.prepare('SELECT project_key FROM classroom_quick_rounds WHERE task_id=?').get(id) as {project_key:string}|undefined;
+  return {...(quick?{quickProject:quick.project_key}:{}),task,events,operations,participants,counts:countTaskParticipants(participants)};
 });
 export const listTaskDetails = () => (db.prepare('SELECT id FROM classroom_tasks ORDER BY rowid DESC').all() as {id:string}[]).map(({id}) => getTaskDetail(id)!);
 export const listQuickTaskRounds = () => new Map((db.prepare('SELECT task_id,round FROM classroom_quick_rounds').all() as {task_id:string;round:number}[]).map(row=>[row.task_id,row.round]));

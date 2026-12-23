@@ -1,6 +1,5 @@
 import { GlassButton, GlassSegments  } from '../../components/glass/Glass';
 import { WorkspaceToolbar } from '../../components/WorkspaceUI';
-import ClassPicker from '../../components/ClassPicker';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -22,6 +21,7 @@ interface DiagnosisWorkspaceProps {
   selectedStudentId: string;
   onSelectClass: (classId: string) => void;
   onSelectStudent: (studentId: string) => void;
+  onGrowth:(id:string,pupil:string)=>void;
   onOpenRewardActivity: (id: string) => void;
   onOpenClassroomTask: (taskId: string, studentId: string) => void;
   onEditStudent: (studentId: string) => void;
@@ -49,7 +49,7 @@ export default function DiagnosisWorkspace({
   selectedStudentId,
   onSelectClass,
   onSelectStudent,
-  onOpenRewardActivity,
+  onGrowth,onOpenRewardActivity,
   onOpenClassroomTask,
   onEditStudent,
   onAddObservation,
@@ -88,7 +88,6 @@ export default function DiagnosisWorkspace({
     <div className="space-y-5 animate-fade-in" id="diagnosis-workspace-page">
       <WorkspaceToolbar label="诊断工作区">
         <GlassSegments label="诊断页面" value={activeTab} options={tabs.map(tab=>({value:tab.id,label:<><tab.icon className="w-4 h-4"/>{tab.label}</>}))} onChange={setActiveTab}/>
-        <ClassPicker classes={activeClasses} value={selectedClass?.id??''} onChange={onSelectClass} label="诊断班级"/>
       </WorkspaceToolbar>
 
       {activeTab === 'class' && (
@@ -100,7 +99,7 @@ export default function DiagnosisWorkspace({
       )}
 
       {activeTab === 'student' && (
-        <StudentProfile
+        <StudentProfile onGrowth={onGrowth}
           active={active}
           students={students}
           committeeRoles={committeeRoles}

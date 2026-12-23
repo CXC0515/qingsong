@@ -1,4 +1,5 @@
-import { listRecordProjects, createRecordProject, queryRecordProject, renameRecordProject, queryProjectRename } from '../services/classroom/classroomTaskService';
+import {z} from 'zod';
+import { hideProject,listRecordProjects, createRecordProject, queryRecordProject, renameRecordProject, queryProjectRename } from '../services/classroom/classroomTaskService';
 import { createRecordProjectSchema, renameRecordProjectSchema } from '../schemas/classroomTask';
 import { quickContextSchema, quickRecordSchema } from '../schemas/classroomTask';
 import { readQuickContext, recordQuick } from '../services/classroom/classroomTaskService';
@@ -25,6 +26,10 @@ router.get('/classroom-tasks',handle(request => listClassroomTasks({classId:type
 router.get('/classroom-tasks/summary',handle(request => classroomTaskSummary(typeof request.query.classId === 'string'?request.query.classId:undefined)));
 router.post('/classroom-tasks/creation-preview',handle(request => previewTaskCreation(parsed(createTaskSchema,request.body))));
 router.post('/classroom-tasks',handle(request => createClassroomTask(parsed(commitTaskSchema,request.body))));
+router.post('/classroom-tasks/projects/visibility',handle(request=>{
+ const {key,hide}=parsed(z.object({key:z.string().min(1).max(128),hide:z.boolean()}),request.body);
+ return {projects:hideProject(key,hide)};
+}));
 router.get('/classroom-tasks/projects',handle(()=>({projects:listRecordProjects()})));
 router.get('/classroom-tasks/projects/operations/:operationId',handle(request=>queryRecordProject(String(request.params.operationId))));
 router.post('/classroom-tasks/projects',handle(request=>createRecordProject(parsed(createRecordProjectSchema,request.body))));

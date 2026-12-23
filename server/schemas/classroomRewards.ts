@@ -31,6 +31,7 @@ export const poolSchema = z.object({
   }
 });
 export const activitySchema = z.object({
+  useTickets: z.boolean().optional(),
   id: idSchema, source: z.enum(['online', 'offline']), classId: idSchema, name: nameSchema,
   date: dateSchema, reason: noteSchema, game: gameSchema, pool: poolSchema,
   participantIds: z.array(idSchema).min(1).max(300).refine(ids => new Set(ids).size === ids.length),

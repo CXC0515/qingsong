@@ -1,3 +1,5 @@
+import {db as rosterDb} from '../growth/ledger';
+import {availablePool,adjust,registerDraw,lockResources,settleResources} from '../growth/inventory';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { distribution, lockRound, settleRound, thanksPrize,
@@ -37,6 +39,7 @@ export function createActivity(input: z.infer<typeof activitySchema>) {
   return store.transaction(() => {
     const existing = store.activity(input.id);
     const config = {
+      ...(input.useTickets?{useTickets:true}:{}),
       id: input.id, source: input.source, classId: input.classId, name: input.name, date: input.date,
       reason: input.reason, game: input.game, passes: input.passes, pool: input.pool,
     };
@@ -68,6 +71,7 @@ export function createActivity(input: z.infer<typeof activitySchema>) {
       kitId: input.source === 'offline' ? randomUUID() : null, pending: null,
     };
     store.insertActivity(activity);
+    registerDraw(activity);
     return activity;
   });
 }
@@ -83,8 +87,9 @@ export function drawOnline(activityId: string, id: string, after: number) {
     if (activity.endedAt) throw new RewardError(409, '本场抽奖已结束，没有生成新结果。请重新读取活动。');
     const rounds = store.rounds(activityId);
     if ((rounds.at(-1)?.sequence ?? 0) !== after) return getActivityDetail(activityId);
-    const pending = lockRound(activity, activity.pool, rounds, id, new Date().toISOString(), randomInt(2 ** 32) / 2 ** 32);
-    if (!pending) throw new RewardError(422, '参与轮次已结束或可抽奖品已用完，本次没有生成结果。');
+    const pending = lockRound(activity, availablePool(activity,rounds), rounds, id, new Date().toISOString(), randomInt(2 ** 32) / 2 ** 32);
+    if (!pending) throw new RewardError(422, '参与轮次已结束或库存不足，本次未抽取。请核对奖品库存或结束本场。');
+    lockResources(activity,pending);
     store.setPending(activityId, pending);
     return getActivityDetail(activityId);
   });
@@ -103,7 +108,9 @@ export function finishOnline(activityId: string, id: string, cancel: boolean) {
     if (activity.source !== 'online' || activity.pending?.id !== id) {
       throw new RewardError(409, '待确认轮次已变化，本次未保存。请刷新核对结果。');
     }
-    store.insertRound(activityId, settleRound(activity.pending, cancel, new Date().toISOString()));
+    const resolved = settleRound(activity.pending, cancel, new Date().toISOString());
+    settleResources(activity, resolved);
+    store.insertRound(activityId, resolved);
     store.setPending(activityId, null);
     return getActivityDetail(activityId);
   });
@@ -162,6 +169,7 @@ export function importRounds(file: z.infer<typeof importSchema>, save: boolean) 
       recorded.set(round.sequence, round.id);
       encountered.set(round.id, round);
       if (save) {
+        settleResources(activity,round);
         store.insertRound(activity.id, round);
         added++;
       }
@@ -176,6 +184,7 @@ export function changeReward(rewardId: string, operationId: string, action: Rewa
   return store.transaction(() => {
     const reward = store.rewards('reward', rewardId)[0];
     if (!reward) throw new RewardError(404, '当前工作区找不到这笔奖励。');
+    if(rosterDb.prepare('SELECT 1 FROM expired_rewards WHERE id=?').get(rewardId))throw new RewardError(409,'本学期已结束，电子券已失效，未更改记录。');
     const actor = getWorkspaceContext().userId;
     const existing = store.event(operationId);
     if (existing) {
@@ -189,6 +198,7 @@ export function changeReward(rewardId: string, operationId: string, action: Rewa
       throw new RewardError(409, '当前奖励状态不支持此操作，记录未更改。');
     }
     const state = { redeem: 'redeemed', undo: 'pending', revoke: 'revoked' } as const;
+    if(action==='revoke' && reward.prize.kind==='physical' && store.tracked(reward.activityId))adjust(reward.prize.id,1,'撤销中奖 '+rewardId);
     store.transition(rewardId, { id: operationId, action, note, actor, at: new Date().toISOString() }, state[action]);
     return store.rewards('reward', rewardId)[0];
   });
