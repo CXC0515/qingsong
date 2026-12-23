@@ -34,6 +34,7 @@ export function Personal({
   exchange,
   water,
   readonly,
+  onGrowth,
   privateView = false,
 }: {
   view: GrowthView;
@@ -41,6 +42,7 @@ export function Personal({
   exchange: (i: number) => void;
   water: (amount: number) => void;
   readonly: boolean;
+  onGrowth?: () => void;
   privateView?: boolean;
 }) {
   const previous = useRef({ id: p.id, total: p.total });
@@ -60,9 +62,13 @@ export function Personal({
   return (
     <div className="gro-box">
       <div className="gro-line gro-pad">
-        <strong>
-          {p.name}　<small>{p.number} 号</small>
-        </strong>
+        <div className="gro-pupil-heading">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>{p.name}</strong>
+            {onGrowth && <GlassButton onClick={onGrowth}>个人成长</GlassButton>}
+          </div>
+          <small>{p.number} 号</small>
+        </div>
         <span>{stages[stage]}</span>
       </div>
       <div className="gro-hero" key={p.id + '-' + p.total}>

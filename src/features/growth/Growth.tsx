@@ -459,44 +459,17 @@ function Workspace({
   );
   const personal = p && <Personal view={v} p={p} exchange={exchange} readonly={readonly} water={water} />;
   const sideContent = p && (
-    <>
-      {' '}
-      {personal}
-      {!readonly &&
-        v.gifts
-          .filter((g) => price(g) && price(g) <= p.balance && (g.kind !== 'physical' || g.stock > 0))
-          .map((g) => (
-            <GlassButton
-              key={g.id}
-              onClick={() => {
-                setGift(g);
-                open('confirm');
-              }}
-            >
-              {g.name}　{price(g)} 分
-            </GlassButton>
-          ))}
-      <GlassButton
-        onClick={() => {
-          setSheet(false);
-          go(1);
-        }}
-      >
-        查看个人成长
-      </GlassButton>
-      {v.entries
-        .filter((e) => e.student === p.id)
-        .slice(0, 3)
-        .map((e) => (
-          <div className="gro-line" key={e.id}>
-            {e.label}
-            <b>
-              {e.amount > 0 ? '+' : ''}
-              {e.amount}
-            </b>
-          </div>
-        ))}
-    </>
+    <Personal
+      view={v}
+      p={p}
+      exchange={exchange}
+      readonly={readonly}
+      water={water}
+      onGrowth={() => {
+        setSheet(false);
+        go(1);
+      }}
+    />
   );
   const titles = {
     exchange: '选择奖励',

@@ -1279,3 +1279,18 @@ dialog .growth,
     font-size: 12px;
   }
 }
+.gro-pupil-heading {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gro-pupil-heading .qs-button-host .qs-button {
+  min-height: 36px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .gro-pupil-heading .qs-button-host .qs-button {
+    min-height: 44px;
+  }
+}
