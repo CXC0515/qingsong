@@ -21,7 +21,7 @@ export const recordBehavior = (input:BehaviorInput):BehaviorEvent => getRosterDa
     name=target.studentName;projectLabel=target.projectLabel??resolveRecordProject(target.kind).label;
   }else{
     const project=resolveRecordProject(input.kind);
-    if(project.category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'该项目不是表现项目，本次未保存。');
+    if(project.hidden||project.category!=='behavior')throw new ClassroomTaskError('INVALID_PROJECT',400,'该项目不是表现项目，本次未保存。');
     projectLabel=project.label;
     const student=db.prepare("SELECT s.name FROM class_memberships m JOIN students s ON s.id=m.student_id JOIN classes c ON c.id=m.class_id WHERE m.class_id=? AND m.student_id=? AND m.status='active' AND c.status='active'").get(input.classId,input.studentId) as {name:string}|undefined;
     if(!student)throw new ClassroomTaskError('STUDENT_NOT_IN_CLASS',404,'学生当前不在本班有效名单内，本次未保存，请刷新名册。');

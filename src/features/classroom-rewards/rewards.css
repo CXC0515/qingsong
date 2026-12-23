@@ -117,3 +117,12 @@
 .qr-count-wheel::before,.qr-count-wheel::after { content:""; display:block; height:var(--qr-count-row) }
 .qr-count-value { display:grid; place-items:center; height:var(--qr-count-row); scroll-snap-align:center; font-size:18px; font-variant-numeric:tabular-nums; opacity:.68; cursor:pointer }
 .qr-count-value[data-current] { opacity:1; font-weight:700 }
+@media(max-width:520px){
+.qs-record-context.qr-workspace-toolbar .qs-segments [data-value]{padding-inline:5px;font-size:13px}
+.qr-workspace-toolbar .qs-segment-scroll{min-width:0;overflow-x:auto}
+}
+@media(max-width:390px){
+.qs-record-context.qr-workspace-toolbar {gap:3px}
+.qs-record-context.qr-workspace-toolbar .qs-segments [data-value]{padding-inline:3px;font-size:12px}
+.qs-record-context.qr-workspace-toolbar > .qs-button-ghost{width:36px;min-width:36px;padding-inline:4px}
+}

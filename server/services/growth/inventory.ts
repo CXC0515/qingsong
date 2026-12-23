@@ -8,12 +8,32 @@ export function gifts(classId: string): Gift[] {
   const rows = db
     .prepare(
       `SELECT c.id, json_extract(c.prize_json,'$.name') name,
-    json_extract(c.prize_json,'$.kind') kind,coalesce(i.scope,'') scope,coalesce(i.stock,0) stock
+    json_extract(c.prize_json,'$.kind') kind,coalesce(i.scope,'') scope,coalesce(i.stock,0) stock, coalesce(p.price,0) price, coalesce(p.drawable,1) drawable,coalesce(p.archived,0) archived
     FROM classroom_reward_catalogue c LEFT JOIN growth_inventory i ON i.owner=c.owner_id AND i.prize=c.id
-    WHERE c.owner_id=? AND (i.scope IS NULL OR i.scope='' OR i.scope=?) ORDER BY c.rowid`,
+    LEFT JOIN growth_products p ON p.owner=c.owner_id AND p.prize=c.id WHERE c.owner_id=? AND (i.scope IS NULL OR i.scope='' OR i.scope=?) ORDER BY c.rowid`,
     )
     .all(owner(), classId) as Gift[];
-  return [...rows, { id: 'ticket', kind: 'ticket', name: '抽奖机会', scope: '', stock: 0 }];
+  const ticket = db.prepare("SELECT price FROM growth_products WHERE owner=? AND prize='ticket'").get(owner()) as
+    | { price: number }
+    | undefined;
+  return [
+    ...rows.map((g) => ({ ...g, drawable: !!g.drawable, archived: !!g.archived })),
+    {
+      id: 'ticket',
+      kind: 'ticket',
+      name: '抽奖机会',
+      scope: '',
+      stock: 0,
+      price: ticket?.price ?? 5,
+      drawable: false,
+      archived: false,
+    },
+  ];
+}
+export function setProduct(id: string, price: number, drawable: boolean, archived: boolean) {
+  db.prepare(
+    'INSERT INTO growth_products VALUES(?,?,?,?,?) ON CONFLICT(owner,prize) DO UPDATE SET price=excluded.price, drawable=excluded.drawable,archived=excluded.archived',
+  ).run(owner(), id, price, +drawable, +archived);
 }
 export function adjust(prize: string, delta: number, reason: string) {
   const updated = db
@@ -71,7 +91,10 @@ export function registerDraw(a: Activity) {
     if (!old)
       saveGift({ id: p.id, name: p.name, tier: p.tier, kind: p.kind }, '', p.kind === 'physical' ? p.quantity : 0);
     const item = gifts(a.classId).find((g) => g.id === p.id);
-    ensure(item && item.kind === p.kind && item.name === p.name, '奖品为其他班专属或与目录不一致，请重新选择');
+    ensure(
+      item && !item.archived && item.drawable && item.kind === p.kind && item.name === p.name,
+      '奖品为其他班专属或与目录不一致，请重新选择',
+    );
     if (item.kind === 'physical' && p.quantity) {
       ensure(item.stock >= p.quantity, p.name + ' 库存不足，请在课堂奖励补货或减少本场份数');
       if (a.source === 'offline') {
@@ -95,7 +118,7 @@ export function registerDraw(a: Activity) {
 }
 export function availablePool(a: Activity, rounds: Round[]) {
   if (!draw(a.id)) return a.pool;
-  const visible = gifts(a.classId);
+  const visible = gifts(a.classId).filter((g) => g.drawable && !g.archived);
   const prizes = a.pool.prizes.map((p) => {
     const item = visible.find((g) => g.id === p.id);
     if (!item) return { ...p, quantity: 0 };
@@ -108,6 +131,11 @@ export function availablePool(a: Activity, rounds: Round[]) {
 export function lockResources(a: Activity, r: Pending) {
   const state = draw(a.id);
   if (!state) return;
+  if (r.prize.kind !== 'none')
+    ensure(
+      gifts(a.classId).some((g) => g.id === r.prize.id && g.drawable && !g.archived),
+      '奖品已停用，请重新选择',
+    );
   if (state.tickets) reserve(a.classId, r.studentId, 'round:' + r.id, 1);
   if (r.prize.kind === 'physical') {
     ensure(

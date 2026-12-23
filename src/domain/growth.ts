@@ -5,17 +5,24 @@ export type GrowthRules = {
   quick?: number[];
   levels: number[];
   costs: number[];
-  scores: Record<string, number>;
-  offers: Record<string, number>;
 };
 export const defaults: GrowthRules = {
   levels: [0, 1, 5, 15, 35, 70, 120],
-  costs: [5, 10, 20],
-  scores: { participation: 1 },
-  offers: { ticket: 0 },
+  costs: [5, 10, 15],
 };
 export type Pupil = { id: string; name: string; number: string; balance: number; total: number; tickets: number };
-export type Gift = { id: string; name: string; kind: 'physical' | 'voucher' | 'ticket'; scope: string; stock: number };
+export type Policy = { enabled: boolean; items: Record<string, { every: number; points: number; active: boolean }> };
+export const tierOf = (rules: GrowthRules, price: number) => rules.costs.filter((x) => price >= x).length - 1;
+export type Gift = {
+  price: number;
+  drawable: boolean;
+  archived: boolean;
+  id: string;
+  name: string;
+  kind: 'physical' | 'voucher' | 'ticket';
+  scope: string;
+  stock: number;
+};
 export type Receipt = {
   grantReason?: string | null;
   expired?: boolean;
@@ -42,6 +49,10 @@ export type Entry = {
   created: string;
 };
 export interface GrowthView {
+  policy?: Policy;
+  shared?: Policy;
+  independent?: boolean;
+  hidden?: string[];
   trees?: { season: string; cls: string; student: string; name: string; total: number; stage: number }[];
   versions?: { created: string; config: GrowthRules; position: number }[];
   departures?: { student: string; name: string; number: string; total: number; balance: number; created: string }[];

@@ -1,3 +1,4 @@
+import { rewardStore } from '../../repositories/classroomRewardsRepository';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GrowthView, GrowthRules, Receipt, Entry } from '../../../src/domain/growth';
@@ -6,8 +7,8 @@ import { listStudents, listClasses } from '../../repositories/rosterRepository';
 import { idSchema, nameSchema } from '../../schemas/classroomRewards';
 import { listRecordProjects } from '../classroom/classroomTaskService';
 import { changeReward } from '../classroom/classroomRewardsService';
-import { current, db, ensure, now, post, owner, type Season } from './ledger';
-import { adjust, gifts, saveGift, closeKit } from './inventory';
+import { policyFor, hiddenProjects, current, db, ensure, now, post, owner, type Season } from './ledger';
+import { setProduct, adjust, gifts, saveGift, closeKit } from './inventory';
 
 const integer = z.number().int().min(0).max(99999);
 const ascending = (count: number) =>
@@ -17,8 +18,6 @@ const ascending = (count: number) =>
     .refine((a) => a.every((v, i) => !i || a[i - 1] < v));
 const rulesSchema = z.object({
   quick: z.array(integer.positive().max(999)).length(2).optional(),
-  scores: z.record(idSchema, integer),
-  offers: z.record(idSchema, z.number().int().min(0).max(2)),
   levels: ascending(7).refine((a) => a[0] === 0),
   costs: ascending(3).refine((a) => a[0] > 0),
 });
@@ -38,20 +37,34 @@ const command = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('undo'), id: idSchema }),
   z.object({ type: z.literal('settings'), rules: rulesSchema }),
+  z.object({
+    type: z.literal('policy'),
+    scope: z.enum(['shared', 'class', 'inherit']),
+    policy: z.object({
+      enabled: z.boolean(),
+      items: z.record(
+        idSchema,
+        z.object({ every: integer.positive(), points: integer.positive(), active: z.boolean() }),
+      ),
+    }),
+  }),
+  z.object({
+    type: z.literal('product'),
+    id: idSchema.optional(),
+    name: nameSchema,
+    kind: z.enum(['ticket', 'physical', 'voucher']),
+    price: integer,
+    exclusive: z.boolean(),
+    drawable: z.boolean(),
+    amount: integer,
+  }),
+  z.object({ type: z.literal('archive'), id: idSchema, archived: z.boolean() }),
 
   z.object({
     type: z.literal('stock'),
     id: idSchema,
     amount: z.number().int().min(-99999).max(99999),
-    exclusive: z.boolean(),
-  }),
-  z.object({
-    type: z.literal('add'),
-    kind: z.enum(['physical', 'voucher']),
-    name: nameSchema,
-    amount: integer,
-    exclusive: z.boolean(),
-    tier: z.number().int().min(0).max(2),
+    expected: integer,
   }),
   z.object({
     type: z.literal('exchange'),
@@ -206,6 +219,10 @@ export function readGrowth(classId: string, archive?: string, projection = false
       entries,
       ...(s.snapshot ? JSON.parse(s.snapshot) : { ...roster(s), orders: receipts(s) }),
       projects: archive ? [] : listRecordProjects(),
+      policy: policyFor(classId) ?? policyFor('') ?? { enabled: false, items: {} },
+      shared: policyFor('') ?? { enabled: false, items: {} },
+      independent: !!policyFor(classId),
+      hidden: hiddenProjects(),
       gifts: archive ? [] : gifts(classId),
       offline,
     };
@@ -258,33 +275,64 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
           post(s.id, row.student, 'undo', c.id, '撤销' + row.label, -row.amount);
           break;
         }
+        case 'policy': {
+          if (c.scope === 'inherit')
+            db.prepare('DELETE FROM growth_policies WHERE owner=? AND scope=?').run(owner(), classId);
+          else
+            db.prepare('INSERT OR REPLACE INTO growth_policies VALUES(?,?,?)').run(
+              owner(),
+              c.scope === 'shared' ? '' : classId,
+              JSON.stringify(c.policy),
+            );
+          db.prepare('UPDATE growth_seasons SET revision=revision+1 WHERE owner=? AND snapshot IS NULL').run(owner());
+          break;
+        }
         case 'settings':
+          ensure(
+            !gifts(classId).some((g) => g.price && g.price < c.rules.costs[0]),
+            '有奖品低于普通档门槛，请先调整价格',
+          );
           Object.assign(config, c.rules);
           update();
           break;
-        case 'add': {
-          const id = randomUUID();
-          saveGift(
-            { id, name: c.name, kind: c.kind, tier: 'common' },
-            c.exclusive ? classId : '',
-            c.kind === 'physical' ? c.amount : 0,
-          );
-          config.offers[id] = c.tier;
-          update();
+        case 'product': {
+          const item = gifts(classId).find((g) => g.id === c.id);
+          ensure(!c.id || (item && !item.archived && item.kind === c.kind), '奖品状态已变化');
+          ensure(!c.price || c.price >= config.costs[0], '兑换积分不能低于普通档门槛');
+          const id = c.id ?? randomUUID();
+          if (c.kind === 'ticket')
+            ensure(c.id === 'ticket' && c.price > 0 && !c.drawable && !c.exclusive, '抽奖机会须保留兑换价格');
+          else {
+            const old = rewardStore.catalogue().find((g) => g.id === id);
+            saveGift(
+              { id, name: c.name, kind: c.kind, tier: old?.tier ?? 'common' },
+              c.exclusive ? classId : '',
+              !item && c.kind === 'physical' ? c.amount : 0,
+            );
+          }
+          setProduct(id, c.price, c.drawable, false);
+          db.prepare('UPDATE growth_seasons SET revision=revision+1 WHERE owner=? AND snapshot IS NULL').run(owner());
+          break;
+        }
+        case 'archive': {
+          const item = gifts(classId).find((g) => g.id === c.id);
+          ensure(item && item.kind !== 'ticket', '抽奖机会不能归档');
+          setProduct(item.id, item.price, item.drawable, c.archived);
+          db.prepare('UPDATE growth_seasons SET revision=revision+1 WHERE owner=? AND snapshot IS NULL').run(owner());
           break;
         }
         case 'stock': {
           const item = gifts(classId).find((g) => g.id === c.id);
-          ensure(item && item.kind !== 'ticket', '奖品不可用');
-          db.prepare(
-            `INSERT INTO growth_inventory VALUES(?,?,?,0) ON CONFLICT(owner,prize) DO UPDATE SET scope=excluded.scope`,
-          ).run(owner(), item.id, c.exclusive ? classId : '');
-          if (item.kind === 'physical' && c.amount) adjust(item.id, c.amount, '教师调整');
+          ensure(
+            item && !item.archived && item.kind === 'physical' && item.stock === c.expected && c.amount,
+            '库存已变化，请刷新后核对',
+          );
+          adjust(c.id, c.amount, c.amount > 0 ? '入库' : '出库');
           break;
         }
         case 'grant': {
           const item = gifts(classId).find((g) => g.id === c.id);
-          ensure(item, '奖品已变化，未发放，请刷新库存');
+          ensure(item && !item.archived, '奖品已变化，未发放，请刷新库存');
           const ids = [...new Set(c.ids)];
           ids.forEach(pupil);
           if (item.kind === 'physical') adjust(item.id, -ids.length * c.amount, '教师发放 ' + operationId);
@@ -300,7 +348,10 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
         case 'exchange': {
           pupil(c.student);
           const gift = gifts(classId).find((g) => g.id === c.id);
-          ensure(gift && gift.name === c.name && config.costs[config.offers[c.id]] === c.price, '奖品或价格已变化');
+          ensure(
+            gift && gift.name === c.name && !gift.archived && gift.price >= config.costs[0] && gift.price === c.price,
+            '奖品或价格已变化',
+          );
           const account = db
             .prepare('SELECT balance FROM growth_accounts WHERE season=? AND student=?')
             .get(s.id, c.student) as { balance: number };

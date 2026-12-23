@@ -17,11 +17,17 @@ const { readGrowth, writeGrowth, writeSchema } = await import('./service');
 const { changeTerm, restoreTerm } = await import('./calendar');
 const { today, db } = await import('./ledger');
 const { recordBehavior } = await import('../classroom/classroomBehaviorService');
+const taskService = await import('../classroom/classroomTaskService');
 const { readQuickContext, recordQuick, applyClassroomOperation } = await import('../classroom/classroomTaskService');
 const { createActivity, drawOnline, finishOnline, importRounds } = await import('../classroom/classroomRewardsService');
 after(() => {
   closeRosterDatabase();
   rmSync(dir, { recursive: true, force: true });
+});
+const policy = (key: string, every: number, points: number, scope = 'shared') => ({
+  type: 'policy',
+  scope,
+  policy: { enabled: true, items: { [key]: { every, points, active: true } } },
 });
 const setup = () => {
   const school = createClass({ name: uuid(), grade: '三年级', term: '秋季', headTeacher: '老师', status: 'active' });
@@ -45,6 +51,15 @@ function scenario(name: string, fn: (space: string) => void) {
 }
 scenario('启用日、表现重放、撤销负余额和跨教师隔离', (space) => {
   const { classId, student, read, water, ticket } = setup();
+  writeGrowth(
+    writeSchema.parse({
+      operationId: uuid(),
+      classId,
+      revision: read().revision,
+      season: read().season,
+      command: policy('participation', 1, 1),
+    }),
+  );
   const event = {
     classId,
     studentId: student,
@@ -71,7 +86,7 @@ scenario('启用日、表现重放、撤销负余额和跨教师隔离', (space)
 });
 scenario('首次结果更正按原值计算，补测不奖励', () => {
   const { classId, student, read, run } = setup();
-  const set = (rate: number) => run({ type: 'settings', rules: { ...read().rules, scores: { recitation: rate } } });
+  const set = (rate: number) => run(policy('recitation', 1, rate));
   set(3);
   const q = { classId, projectKey: 'recitation', checkDate: today() };
   const quick = readQuickContext(q);
@@ -130,9 +145,9 @@ scenario('七阶段、撤销、归档和跨学期旧请求', () => {
 scenario('共享库存、班级专属、最后一件、领取和幂等', () => {
   const a = setup(),
     b = setup();
-  a.run({ type: 'add', name: '钢笔', amount: 1, kind: 'physical', exclusive: false, tier: 0 });
+  a.run({ type: 'product', drawable: true, price: 5, name: '钢笔', amount: 1, kind: 'physical', exclusive: false });
   const id = a.read().gifts[0].id;
-  b.run({ type: 'settings', rules: { ...b.read().rules, offers: { [id]: 0 } } });
+  assert.equal(b.read().gifts[0].price, 5);
   const buy = { type: 'exchange', id, name: '钢笔', price: 5, immediate: false };
   a.water(10);
   b.water(10);
@@ -145,7 +160,8 @@ scenario('共享库存、班级专属、最后一件、领取和幂等', () => {
   a.run({ type: 'receive', draw: false, ids: [a.read().orders[0].id] });
   assert.equal(b.read().gifts[0].stock, 0);
   assert.equal(a.read().students[0].balance, 5);
-  a.run({ type: 'stock', id, amount: 1, exclusive: true });
+  a.run({ type: 'stock', id, amount: 1, expected: 0 });
+  a.run({ type: 'product', id, kind: 'physical', name: '钢笔', amount: 0, price: 5, exclusive: true, drawable: true });
   assert.equal(
     b.read().gifts.some((g) => g.id === id),
     false,
@@ -225,7 +241,16 @@ scenario('已兑换最后一件后不再允许抽中，撤销浇灌后负数自�
     passes: 1,
     pool: { ...defaultPool(), prizes: [{ ...prize, quantity: 1 }] },
   });
-  run({ type: 'settings', rules: { ...read().rules, offers: { last: 0 } } });
+  run({
+    type: 'product',
+    id: 'last',
+    name: prize.name,
+    kind: 'physical',
+    exclusive: false,
+    drawable: true,
+    amount: 0,
+    price: 5,
+  });
   water(3);
   water(2);
   const original = read().entries[0];
@@ -243,7 +268,7 @@ scenario('统一换期、数据变化、重试、电子券失效、实物保留�
   a.water(30);
   a.ticket();
   for (const kind of ['voucher', 'physical'] as const) {
-    a.run({ type: 'add', name: kind, kind, amount: 1, exclusive: false, tier: 0 });
+    a.run({ type: 'product', drawable: true, price: 5, name: kind, kind, amount: 1, exclusive: false });
     const gift = a.read().gifts.find((x) => x.name === kind)!;
     a.run({ type: 'exchange', id: gift.id, name: gift.name, price: 5, immediate: false, student: a.student });
   }
@@ -342,7 +367,7 @@ scenario('回放沿用固定座位，兑换只扣余额，规则变化按发生�
 scenario('直接发放不扣积分，重复提交不多发，库存不足整批回滚', () => {
   const { classId, student, request, run, read } = setup();
   const other = createStudent({ name: '学生乙', classId, studentNo: '02' }).id;
-  run({ type: 'add', name: '笔', kind: 'physical', amount: 2, exclusive: false, tier: 0 });
+  run({ type: 'product', drawable: true, price: 5, name: '笔', kind: 'physical', amount: 2, exclusive: false });
   const grant = {
     type: 'grant',
     id: read().gifts[0].id,
@@ -397,4 +422,144 @@ scenario('直接发放不扣积分，重复提交不多发，库存不足整批�
       }
     ).occurred_at,
   );
+});
+scenario('默认关闭、共享和独立、改规则后按下一次结算、撤回可恢复进度', () => {
+  const a = setup(),
+    b = setup();
+  const log = (t: typeof a, targetId?: string) =>
+    recordBehavior({
+      classId: t.classId,
+      studentId: t.student,
+      kind: 'participation',
+      note: '',
+      operationId: uuid(),
+      occurredDate: today(),
+      targetId,
+    });
+  log(a);
+  assert.equal(a.read().students[0].balance, 0);
+  a.run(policy('participation', 5, 2));
+  for (let i = 0; i < 4; i++) log(a);
+  b.run(policy('participation', 3, 2));
+  assert.equal(a.read().students[0].balance, 0);
+  log(a);
+  assert.equal(a.read().students[0].balance, 2);
+  const e = log(a);
+  assert.equal(a.read().students[0].balance, 4);
+  log(a, e.id);
+  assert.equal(a.read().students[0].balance, 2);
+  log(a);
+  assert.equal(a.read().students[0].balance, 4);
+  b.run(policy('participation', 1, 7, 'class'));
+  log(b);
+  assert.equal(b.read().students[0].balance, 7);
+  log(a);
+  assert.equal(a.read().students[0].balance, 4);
+});
+scenario('普通任务选择项目、隐藏恢复及首次达标', () => {
+  const { classId, read, run } = setup();
+  const { createClassroomTask, previewTaskCreation, hideProject } = taskService;
+  run(policy('recitation', 1, 3));
+  const data = { classId, name: '检查', mode: 'pass' as const, checkDate: today(), rewardProject: 'recitation' };
+  hideProject('recitation', true);
+  assert.throws(() => previewTaskCreation(data));
+  hideProject('recitation', false);
+  const preview = previewTaskCreation(data);
+  const task = createClassroomTask({ ...data, operationId: uuid(), previewToken: preview.previewToken });
+  applyClassroomOperation(task.task.id, {
+    operationId: uuid(),
+    kind: 'initial',
+    expectedVersion: 0,
+    participantId: task.participants[0].id,
+    expectedMetadataVersion: 0,
+    result: 'positive',
+  });
+  assert.equal(read().students[0].balance, 3);
+});
+scenario('7 分可兑换、库存不足不改变松果门槛、归档和抽奖共用奖品状态', () => {
+  const { student, classId, water, read, run } = setup();
+  const create = {
+    type: 'product',
+    kind: 'physical',
+    name: '铅笔',
+    amount: 1,
+    drawable: true,
+    exclusive: false,
+    price: 7,
+  };
+  run(create);
+  water(12);
+  const id = read().gifts[0].id;
+  const buy = { type: 'exchange', student, id, name: '铅笔', price: 7, immediate: false };
+  assert.throws(() => run({ ...buy, price: 5 }));
+  run(buy);
+  assert.equal(read().students[0].balance, 5);
+  assert.equal(read().gifts[0].stock, 0);
+  assert.equal(read().rules.costs[0], 5);
+  run({ type: 'stock', id, expected: 0, amount: 2 });
+  assert.throws(() => run({ type: 'stock', id, expected: 0, amount: 2 }));
+  run({ type: 'archive', id, archived: true });
+  const draw = () =>
+    createActivity({
+      classId,
+      participantIds: [student],
+      name: '抽奖',
+      id: uuid(),
+      date: today(),
+      source: 'online',
+      game: 'wheel',
+      reason: '',
+      passes: 1,
+      pool: { ...defaultPool(), prizes: [{ id, name: '铅笔', tier: 'common', kind: 'physical', quantity: 1 }] },
+    });
+  assert.throws(draw);
+  run({ type: 'receive', ids: [read().orders[0].id], draw: false });
+  run({ type: 'archive', id, archived: false });
+  run({ ...create, id, drawable: false });
+  assert.throws(draw);
+  run({ ...create, id });
+  draw();
+  assert.equal(read().gifts[0].stock, 2);
+  assert.throws(() => run({ type: 'archive', id: 'ticket', archived: true }));
+});
+scenario('自定义项目归档保留规则，学期内累计不跨期', () => {
+  const a = setup();
+  const custom = taskService.createRecordProject({
+    operationId: uuid(),
+    category: 'behavior',
+    mode: 'event',
+    name: '主动帮忙',
+  });
+  const log = (date = today()) =>
+    recordBehavior({
+      classId: a.classId,
+      studentId: a.student,
+      kind: custom.key,
+      note: '',
+      operationId: uuid(),
+      occurredDate: date,
+    });
+  assert.ok(a.read().projects.some((p) => p.key === custom.key));
+  a.run(policy(custom.key, 2, 7));
+  log();
+  taskService.hideProject(custom.key, true);
+  assert.throws(() => log());
+  taskService.hideProject(custom.key, false);
+  log();
+  assert.equal(a.read().students[0].balance, 7);
+  log();
+  const plan = {
+    year: 2026,
+    half: 2 as const,
+    start: '2027-02-01',
+    end: '2027-07-01',
+    selected: [a.classId],
+    names: {},
+  };
+  const { token } = changeTerm(plan);
+  changeTerm({ ...plan, token, operation: uuid() });
+  log('2027-02-02');
+  assert.equal(a.read().students[0].balance, 0);
+  log('2027-02-02');
+  assert.equal(a.read().students[0].balance, 7);
 });

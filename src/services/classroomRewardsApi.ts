@@ -30,7 +30,6 @@ export const rewardsApi = {
   packages: () => json<Package[]>('/packages'),
   savePackage: (value: Package) => json<Package>('/packages', value),
   catalogue: () => json<CataloguePrize[]>('/catalogue'),
-  savePrize: (prize: CataloguePrize) => json<CataloguePrize>('/catalogue', prize),
   activities: (filters: URLSearchParams) => json<Activity[]>('/activities?' + filters),
   create: (value: StartActivity) => json<Activity>('/activities', value),
   activity: (id: string) => json<ActivityDetail>(activityPath(id)),

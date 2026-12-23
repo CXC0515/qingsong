@@ -1,9 +1,9 @@
-import {saveGift} from '../services/growth/inventory'; import {GrowthError} from '../services/growth/ledger';
+import {GrowthError} from '../services/growth/ledger';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { renderClassroomRewardsHtml } from '../services/classroom/classroomRewardsHtml';
 import { rewardStore } from '../repositories/classroomRewardsRepository';
-import { activitySchema, catalogueSchema, dateSchema, idSchema, importSchema, nameSchema, noteSchema, poolSchema } from '../schemas/classroomRewards';
+import { activitySchema, dateSchema, idSchema, importSchema, nameSchema, noteSchema, poolSchema } from '../schemas/classroomRewards';
 import { changeReward, createActivity, drawOnline, endOnline, finishOnline, getActivityDetail, importRounds, savePackage, RewardError } from '../services/classroom/classroomRewardsService';
 
 const router = Router();
@@ -26,11 +26,6 @@ router.post(base + '/packages', read(req => savePackage(z.object({
   id: idSchema, name: nameSchema, pool: poolSchema, revision: z.number().int().nonnegative(),
 }).parse(req.body))));
 router.get(base + '/catalogue', read(() => rewardStore.catalogue()));
-router.post(base + '/catalogue', read(req => {
-  const prize = catalogueSchema.parse(req.body);
-  rewardStore.transaction(()=>saveGift(prize));
-  return prize;
-}));
 router.get(base + '/activities', read(req => rewardStore.activities(
   idSchema.optional().parse(req.query.classId) ?? '',
   dateSchema.optional().parse(req.query.from) ?? '0000-01-01',

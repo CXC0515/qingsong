@@ -11,21 +11,16 @@ import { mathPrizePreset } from './mathPrizePreset';
 import { downloadFile } from './download';
 import { DrawCountDialog } from './DrawCountDialog';
 import { PoolEditor } from './PoolEditor';
-import { PrizeCatalogue } from './PrizeCatalogue';
+import Growth from '../growth/Growth';
 import { RewardRecords } from './RewardRecords';
 import { outcomeLabel, RewardStage } from './RewardStage';
 import './rewards.css';
 
-type View = 'setup' | 'settings' | 'history';
-type SettingsView = 'catalogue' | 'packages';
+type View = 'products' | 'setup' | 'settings' | 'history';
 const views: Array<{ value: View; label: string }> = [
   { value: 'setup', label: '新建抽奖' },
-  { value: 'settings', label: '奖品设置' },
+  {value:'products',label:'奖品管理'}, { value: 'settings', label: '抽奖套餐' },
   { value: 'history', label: '活动记录' },
-];
-const settingsViews: Array<{ value: SettingsView; label: string }> = [
-  { value: 'catalogue', label: '奖品池' },
-  { value: 'packages', label: '奖品套餐' },
 ];
 const activityStatus = (activity: Activity) => activity.source === 'offline' ? '离线'
   : activity.endedAt ? '在线（已结束）' : '在线（抽奖中）';
@@ -42,18 +37,19 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const classId=initialClassId;
   const [participantIds, setParticipants] = useState<string[]>([]);
   const [view, setView] = useState<View>(initialActivityId ? 'history' : 'setup');
-  const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
+
   const [stageOpen, setStageOpen] = useState(false);
   const [startSource, setStartSource] = useState<Activity['source'] | null>(null);
   const [endOpen, setEndOpen] = useState(false);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
-  const [packageId, setPackageId] = useState(mathPrizePreset.id);
+  const [packageId, setPackageId] = useState('regular');
+  const [regular,setRegular]=useState<Pool>(defaultPool);
   const [packageDialog, setPackageDialog] = useState<{ id: string; revision: number; name: string } | null>(null);
   const [managedPackageId, setManagedPackageId] = useState('');
   const [managedPool, setManagedPool] = useState<Pool>(defaultPool);
-  const [pool, setPool] = useState<Pool>(()=>({...structuredClone(mathPrizePreset.pool),maxWins:maxStudentDraws}));
+  const [pool, setPool] = useState<Pool>(defaultPool);
   const [game, setGame] = useState<Game>('wheel');
   const [name, setName] = useState('课堂奖励');
   const [reason, setReason] = useState('');
@@ -81,7 +77,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const working = useRef(false);
   const createAttempt = useRef<{ key: string; id: string } | null>(null);
   const drawAttempt = useRef<{ key: string; id: string } | null>(null);
-  const packageChoices = [mathPrizePreset, ...packages];
+  const [preset,setPreset]=useState<Pool>(mathPrizePreset.pool);
+  const packageChoices = [{id:'regular',pool:regular},{...mathPrizePreset,pool:preset}, ...packages];
   const managedPackage = packages.find(item => item.id === managedPackageId);
   const activeClasses = classes.filter(item => item.status === 'active');
   const studentsById = new Map(students.map(student => [student.id, student]));
@@ -112,9 +109,24 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   }
 
   async function loadSetup() {
-    const [saved, prizes] = await Promise.all([rewardsApi.packages(), rewardsApi.catalogue()]);
-    setPackages(saved);
-    setCatalogue(prizes);
+    const [saved, prizes, growth] = await Promise.all([rewardsApi.packages(), rewardsApi.catalogue(),classId?readGrowth(classId):null]);
+    const usable=new Map(growth?.gifts.filter(g=>g.drawable&&!g.archived).map(g=>[g.id,g]));
+    const known=new Set(prizes.map(p=>p.id));
+    function sync(pool:Pool){
+     const items=pool.prizes.filter(p=>!known.has(p.id)||usable.has(p.id)).map(p=>{
+      const g=usable.get(p.id);
+      return g?{...p,name:g.name,quantity:p.kind==='physical'?Math.min(g.stock,p.quantity):p.quantity}:p;
+     });
+     return {...pool,prizes:items,slotBindings:Object.fromEntries(Object.entries(pool.slotBindings).filter(([,id])=>items.some(p=>p.id===id)))};
+    }
+    const eligible=prizes.filter(p=>usable.has(p.id));
+    const base={...defaultPool(),maxWins:maxStudentDraws,prizes:eligible.slice(0,150).map(p=>({...p,quantity:p.kind==='physical'?Math.min(usable.get(p.id)!.stock,1):1}))};
+    setRegular(base);
+    if(packageId==='regular')setPool(base);else setPool(sync);
+    setManagedPool(sync);
+    setPackages(saved.map(p=>({...p,pool:sync(p.pool)})));
+    setPreset(sync(mathPrizePreset.pool));
+    setCatalogue(eligible);
   }
   const readDetail = async (id: string) => setDetail(await rewardsApi.activity(id));
   useEffect(() => {
@@ -220,19 +232,6 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     setManagedPool(existing ? structuredClone(existing.pool) : defaultPool());
   }
 
-  async function saveCataloguePrize(prize: CataloguePrize) {
-    let savedSuccessfully = false;
-    await run(async () => {
-      const saved = await rewardsApi.savePrize(prize);
-      setCatalogue(items => items.some(item => item.id === saved.id)
-        ? items.map(item => item.id === saved.id ? saved : item)
-        : [...items, saved]);
-      setNotice('预设奖品已保存。');
-      savedSuccessfully = true;
-    });
-    return savedSuccessfully;
-  }
-
   if (detail) {
     const { activity, rounds, rewards } = detail;
     const hasDraws = Boolean(nextParticipant(activity, rounds)) && distribution(activity.pool, rounds, activity.game).length > 0;
@@ -313,7 +312,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         <ArrowLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
       </GlassButton>
       <GlassSegments label="课堂抽奖" value={view} options={views} onChange={next => {
-        setView(next); setError(''); setNotice('');
+        if(busy)return false;if(view==='products')void run(loadSetup);setView(next); setError(''); setNotice('');
       }} />
     </header>
     {error && !importOpen && <div role="alert" className="qr-message">{error}</div>}
@@ -325,7 +324,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
             const selected = packageChoices.find(item => item.id === event.target.value);
             setPackageId(event.target.value);
             setPool(selected ? {...structuredClone(selected.pool),maxWins:selected.id===mathPrizePreset.id&&useTickets?maxStudentDraws:selected.pool.maxWins} : defaultPool());
-          }}><option value="">空白奖池</option>{mathPresetOption}{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          }}>{packageId==='custom'&&<option value="custom">本场自选</option>}<option value="regular">常规奖池</option><option value="">空白奖池</option>{mathPresetOption}{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>玩法<select className="qr-input" value={game} onChange={event => setGame(event.target.value as Game)}>
             {Object.entries(games).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
           </select></label>
@@ -512,7 +511,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </section>
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">调整本场奖池</summary>
-          <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
+          <PoolEditor pool={pool} catalogue={catalogue} onChange={p=>{setPool(p);if(packageId==='regular')setPackageId('custom')}} showBindings={game === 'slot'} />
           <GlassButton disabled={busy} onClick={() => openPackage()}>{packageId ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
         </details>
         <details className="qr-box">
@@ -525,14 +524,8 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </details>
       </div>
     </>}
-    {view === 'settings' && <section aria-label="奖品设置内容" className="space-y-3">
-      <GlassSegments label="奖品设置" value={settingsView} options={settingsViews} onChange={next => {
-        setSettingsView(next);
-        setError('');
-        setNotice('');
-      }} />
-      {settingsView === 'catalogue' && <PrizeCatalogue prizes={catalogue} busy={busy} error={error} onSave={saveCataloguePrize} />}
-      {settingsView === 'packages' && <section className="qr-box space-y-3">
+    {view==='products'&&<Growth manage initialClassId={classId} classes={classes} draw={()=>{}} seats={()=>{}} back={onBackToToolbox}/>}
+    {view==='settings'&&<section className="qr-box space-y-3">
         <div className="qr-list-row">
           <label className="text-sm font-semibold">奖品套餐
             <select className="qr-input" disabled={busy} value={managedPackageId} onChange={event => selectManagedPackage(event.target.value)}>
@@ -545,7 +538,6 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
           </div>
         </div>
         <PoolEditor key={managedPackageId} pool={managedPool} catalogue={catalogue} onChange={setManagedPool} showWeights showBindings />
-      </section>}
     </section>}
     {view === 'history' && <>
       <div className="qr-history-toolbar">

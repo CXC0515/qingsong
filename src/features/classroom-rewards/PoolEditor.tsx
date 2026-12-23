@@ -44,8 +44,7 @@ export function PoolEditor({ pool, catalogue, onChange, showWeights = false, sho
         return <fieldset className="qr-box qr-prize-box" aria-label={prize.name || '未命名奖品'} key={prize.id}>
           <div className="qr-prize-row">
             {expanded ? <div className="qr-prize-fields">
-              <label>奖品名称<input className="qr-input" value={prize.name} maxLength={120} onChange={event => replace(prize.id, { name: event.target.value })} /></label>
-              <label>类型<select className="qr-input" value={prize.kind} onChange={event => replace(prize.id, { kind: event.target.value as CataloguePrize['kind'] })}><option value="physical">实物</option><option value="voucher">奖券</option></select></label>
+              <div>{prize.name}<small className="block">{prize.kind==='physical'?'实物':'奖券'}</small></div>
               <label>等级<select className="qr-input" value={prize.tier} onChange={event => replace(prize.id, { tier: event.target.value as CataloguePrize['tier'] })}>{tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.label}</option>)}</select></label>
               <label>起始份数<input className="qr-input" type="number" min={0} max={10000} value={prize.quantity} onChange={event => replace(prize.id, { quantity: Number(event.target.value) })} /></label>
             </div> : <div className="qr-prize-summary">
@@ -71,11 +70,6 @@ export function PoolEditor({ pool, catalogue, onChange, showWeights = false, sho
         const prize = catalogue.find(item => item.id === event.target.value);
         if (prize) onChange({ ...pool, prizes: [...pool.prizes, { ...prize, quantity: 1 }] });
       }}><option value="">从奖品池添加</option>{catalogue.filter(prize => !pool.prizes.some(item => item.id === prize.id)).map(prize => <option value={prize.id} key={prize.id}>{prize.name}</option>)}</select>}
-      <GlassButton disabled={pool.prizes.length >= 150} onClick={() => {
-        const id = crypto.randomUUID();
-        setEditingId(id);
-        onChange({ ...pool, prizes: [...pool.prizes, { id, name: '', kind: 'physical', tier: 'uncommon', quantity: 1 }] });
-      }}>添加奖品</GlassButton>
     </div>
     {showBindings && (showWeights
       ? <details className="qr-box qr-pool-disclosure"><summary>老虎机图案</summary><SlotBindings pool={pool} onChange={onChange} /></details>

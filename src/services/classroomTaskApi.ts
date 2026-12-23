@@ -19,6 +19,7 @@ const base = '/api/classroom-tasks';
 export const taskApi = {
   renameProject: (input:RenameRecordProject) => request<RecordProject>(`${base}/projects/rename`,input),
   renameOperation: (id:string) => request<RecordProject>(`${base}/projects/renames/${encodeURIComponent(id)}`),
+  visibility: async (key:string,hide:boolean)=>(await request<{projects:RecordProject[]}>(`${base}/projects/visibility`,{key,hide})).projects,
   projects: async () => (await request<{projects:RecordProject[]}>(`${base}/projects`)).projects,
   projectOperation: (id:string) => request<RecordProject>(`${base}/projects/operations/${encodeURIComponent(id)}`),
   createProject: (input:CreateRecordProject) => request<RecordProject>(`${base}/projects`,input),

@@ -18,6 +18,15 @@ export function useTaskDraftGuard(dirty: boolean) {
     return () => { window.removeEventListener('classroom-task-before-leave',leave); window.removeEventListener('beforeunload',unload); };
   },[dirty]);
 }
+export function LinkProject({value,change}:{value?:string|null;change:(key:string)=>void}){
+ const [projects,set]=useState<Awaited<ReturnType<typeof taskApi.projects>>>([]);
+ const [error,fail]=useState(false);
+ useEffect(()=>{taskApi.projects().then(set).catch(()=>fail(true))},[]);
+ return <label className="grid gap-1 text-sm font-semibold">关联积分项目<select className={'qs-field-input '+control} value={value??''} onChange={e=>change(e.target.value)}>
+ <option value="">不关联</option>
+ {projects.filter(p=>p.category==='study'&&(!p.hidden||p.key===value)).map(p=><option key={p.key} value={p.key}>{p.label}{p.hidden?'（已停用）':''}</option>)}
+ </select>{error&&<small>项目读取失败，请重新打开后选择。</small>}</label>
+}
 export function CreateTaskDialog({ classes, initialClassId, seed, onClose, onCreate }: { classes: SchoolClass[]; initialClassId: string; seed?: Partial<CreateTaskInput>; onClose: () => void; onCreate: (input: CreateTaskInput, preview: CreationPreview) => Promise<boolean> }) {
   const [input, setInput] = useState<CreateTaskInput>({ classId: initialClassId || classes[0]?.id || '', name: seed?.name || '', mode: seed?.mode || 'completion', checkDate: today(), dueDate: null, description: seed?.description || '' });
   const [preview, setPreview] = useState<CreationPreview | null>(null);
@@ -32,8 +41,9 @@ export function CreateTaskDialog({ classes, initialClassId, seed, onClose, onCre
       <label className="grid gap-1 text-sm font-semibold">检查日期<input className={'qs-field-input '+(control)} type="date" required value={input.checkDate} onChange={e => update('checkDate', e.target.value)} /></label>
       <label className="grid gap-1 text-sm font-semibold">截止日期（可选）<input className={'qs-field-input '+(control)} type="date" value={input.dueDate ?? ''} onChange={e => update('dueDate', e.target.value)} /></label>
       <label className="grid gap-1 text-sm font-semibold">说明（可选）<textarea className={'qs-field-input '+(control)} maxLength={1000} value={input.description ?? ''} onChange={e => update('description', e.target.value)} /></label>
-      {preview && <section className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-800"><h4 className="font-bold">本次参与名册 · {preview.participants.length}人</h4><p className="mt-1 text-sm">固定此次名册，之后转班不会改写历史。免做和参与调整在任务内明确记录。</p>{preview.duplicates.length > 0 && <p role="alert" className="mt-2 text-sm text-amber-700">有同名任务，请核对是否需要另建一次；确认后建立独立任务，不覆盖原记录。</p>}<div className="mt-2 max-h-36 overflow-y-auto text-sm">{preview.participants.map(p => <label key={p.studentId} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!(input.excludedStudentIds??[]).includes(p.studentId)} onChange={e=>{setInput(v=>({...v,excludedStudentIds:e.target.checked?(v.excludedStudentIds??[]).filter(id=>id!==p.studentId):[...(v.excludedStudentIds??[]),p.studentId]}));setPreview(null);}}/>{p.studentNo} {p.name} · {p.enrollmentStatus==='suspended'?'休学':'在读'}</label>)}</div></section>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}<GlassButton variant="primary" className={primary} disabled={busy || !input.classId}>{busy ? '正在核对…' : preview ? '确认并保存新任务' : '预览任务与名册'}</GlassButton>
+      <LinkProject value={input.rewardProject} change={key=>{setInput(v=>({...v,rewardProject:key||null}));setPreview(null)}}/>
+      {preview && <section className="rounded-xl bg-slate-50 p-3 dark:bg-zinc-800"><h4 className="font-bold">本次参与名册　{preview.participants.length}人</h4><p className="mt-1 text-sm">固定此次名册，之后转班不会改写历史。免做和参与调整在任务内明确记录。</p>{preview.duplicates.length > 0 && <p role="alert" className="mt-2 text-sm text-amber-700">有同名任务，请核对是否需要另建一次；确认后建立独立任务，不覆盖原记录。</p>}<div className="mt-2 max-h-36 overflow-y-auto text-sm">{preview.participants.map(p => <label key={p.studentId} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!(input.excludedStudentIds??[]).includes(p.studentId)} onChange={e=>{setInput(v=>({...v,excludedStudentIds:e.target.checked?(v.excludedStudentIds??[]).filter(id=>id!==p.studentId):[...(v.excludedStudentIds??[]),p.studentId]}));setPreview(null);}}/>{p.studentNo} {p.name} · {p.enrollmentStatus==='suspended'?'休学':'在读'}</label>)}</div></section>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}<GlassButton type="submit" variant="primary" className={primary} disabled={busy || !input.classId}>{busy ? '正在核对…' : preview ? '确认并保存新任务' : '预览任务与名册'}</GlassButton>
     </form>
     {chooseClass && <ResponsiveChoiceDialog title="选择任务班级" value={input.classId} options={classes.map(c => ({ value:c.id, label:c.name }))} onChange={value => update('classId',value)} onClose={() => setChooseClass(false)} />}
   </ResponsiveDialog>;

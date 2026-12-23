@@ -2,8 +2,8 @@ import { calendar, changeTerm, restoreTerm, transition } from '../services/growt
 import { Router, type RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { idSchema } from '../schemas/classroomRewards';
-import { activeClass, readGrowth, writeGrowth, writeSchema } from '../services/growth/service';
-import { current, db, GrowthError } from '../services/growth/ledger';
+import { readGrowth, writeGrowth, writeSchema } from '../services/growth/service';
+import { GrowthError } from '../services/growth/ledger';
 import { RewardError } from '../services/classroom/classroomRewardsService';
 
 const router = Router();
@@ -39,21 +39,6 @@ const handle: RequestHandler = (req, res, next) => {
     else next(error);
   }
 };
-router.get('/growth/rules', (req, res, next) => {
-  const id = idSchema.safeParse(req.query.classId);
-  if (!id.success) {
-    res.sendStatus(400);
-    return;
-  }
-  try {
-    activeClass(id.data);
-    const s = db.transaction(() => current(id.data))();
-    res.set('Cache-Control', 'no-store').json({ start: s.start, scores: JSON.parse(s.config).scores });
-  } catch (error) {
-    if (error instanceof GrowthError) res.status(404).json({ message: error.message });
-    else next(error);
-  }
-});
 router.get('/academic-calendar', handle);
 router.post('/academic-calendar', handle);
 router.get('/growth', handle);

@@ -1,21 +1,56 @@
+import { Products, ProductDialog } from './Products';
+import { type ReactNode } from 'react';
 import { GroupAward } from './GroupAward';
 import { Timeline } from './History';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClassroomViews, GrowthSelect } from './Controls';
+import { GrowthSelect } from './Controls';
 import { GlassSegments } from '../../components/glass/Glass';
 import { ArrowLeft, Settings2 } from 'lucide-react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton } from '../../components/glass/Glass';
-import { caps, stageOf, stages, type Gift, type GrowthView } from '../../domain/growth';
+import { caps, tierOf, type Gift, type GrowthView } from '../../domain/growth';
 import type { SchoolClass } from '../../domain/types';
 import { mutateGrowth, readGrowth, type Command, type Mutation } from '../../services/growthApi';
 import { Cone, Forest, Personal } from './Trees';
 import { Settings } from './Settings';
 import './growth.css';
 
-const tabs: Record<number, string> = { 0: '奖品兑换', 2: '奖品库存', 3: '奖品记录', 4: '积分明细' };
-type Dialog = 'grant' | 'water' | 'exchange' | 'confirm' | 'add' | 'stock' | 'undo' | 'close' | 'receive';
+function grouped<T>(
+  rows: T[],
+  group: string,
+  key: (row: T) => string,
+  label: (row: T) => string,
+  render: (row: T) => ReactNode,
+) {
+  if (group === 'time') return rows.map(render);
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const id = key(row);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(row);
+  }
+  return Array.from(groups, ([id, list]) => (
+    <details key={id} className="gro-grouped">
+      <summary>
+        {label(list[0])}　{list.length} 笔
+      </summary>
+      <div className="gro-stack">{list.map(render)}</div>
+    </details>
+  ));
+}
+const tabs: Record<number, string> = { 0: '奖品兑换', 2: '奖品管理', 3: '奖品记录', 4: '积分明细' };
+type Dialog =
+  | 'grant'
+  | 'water'
+  | 'exchange'
+  | 'confirm'
+  | 'product'
+  | 'archive'
+  | 'stock'
+  | 'undo'
+  | 'close'
+  | 'receive';
 interface Props {
   classes: SchoolClass[];
   initialClassId: string;
@@ -23,6 +58,7 @@ interface Props {
   fromSeats?: boolean;
   detail?: boolean;
   inline?: boolean;
+  manage?: boolean;
   changed?: () => void;
   seats: (cls: string, id?: string) => void;
   back: () => void;
@@ -55,6 +91,7 @@ function Workspace({
   student,
   detail,
   inline,
+  manage,
   changed,
   fromSeats,
   seats,
@@ -76,10 +113,13 @@ function Workspace({
     const timer = setTimeout(() => note(''), 2100);
     return () => clearTimeout(timer);
   }, [message]);
-  const [tab, page] = useState(student && (!fromSeats || detail) && cls === initialClassId && !archive ? 1 : 0),
+  const [tab, page] = useState(
+      manage ? 2 : student && (!fromSeats || detail) && cls === initialClassId && !archive ? 1 : 0,
+    ),
     [selected, select] = useState(cls === initialClassId ? student || '' : ''),
     [dialog, open] = useState<Dialog>();
-  const [giftKind, kind] = useState('physical');
+  const [group, groupBy] = useState('time'),
+    [source, bySource] = useState('all');
   const [gift, setGift] = useState<Gift>(),
     [tier, setTier] = useState(-1);
   const [query, filter] = useState(''),
@@ -174,7 +214,9 @@ function Workspace({
           undo: '已撤销',
           settings: '规则已更新',
           close: '已释放剩余预留',
-          add: '已添加奖品',
+          product: '奖品已保存',
+          archive: c.type === 'archive' && c.archived ? '已归档' : '已恢复',
+          policy: '积分规则已保存',
           stock: '库存已更新',
         }[c.type],
       );
@@ -218,6 +260,8 @@ function Workspace({
     v.students.find((s) => s.id === id)?.name ?? v.departures?.find((d) => d.student === id)?.name ?? '已离班学生';
   const go = (n: number) => {
     page(n);
+    groupBy('time');
+    bySource('all');
     document.querySelector('.qs-main')?.scrollTo(0, 0);
     filter('');
     note('');
@@ -234,7 +278,7 @@ function Workspace({
     open('exchange');
   };
   const matching = (text: string) => text.includes(query.trim());
-  const price = (g: Gift) => v.rules.costs[v.rules.offers[g.id]];
+  const price = (g: Gift) => (g.archived || g.price < v.rules.costs[0] ? 0 : g.price);
   const pick = (id: string) => {
     select(id);
     if (window.matchMedia('(max-width:1050px)').matches) setSheet(true);
@@ -242,7 +286,9 @@ function Workspace({
   };
   const receipts = v.orders.filter(
     (o) =>
-      (tab !== 1 || o.student === p?.id) && (!pending || (!o.used && !o.expired)) && matching(name(o.student) + o.name),
+      (tab !== 1 || o.student === p?.id) &&
+      (!pending || (!o.used && !o.expired && o.kind !== 'ticket')) &&
+      matching(name(o.student) + o.name),
   );
   const receive = (ids: string[], draw: boolean) => {
     setConfirm({ type: 'receive', ids, draw });
@@ -256,9 +302,23 @@ function Workspace({
     <div className="gro-box gro-pad gro-stack">
       <div className="gro-line">
         <strong>{tab === 1 ? '我的收获' : '奖品记录'}</strong>
-        {tab !== 1 && search}
+        {tab !== 1 && (
+          <>
+            <GlassSegments
+              label="奖品分组"
+              value={group}
+              options={[
+                { value: 'time', label: '按时间' },
+                { value: 'student', label: '按学生' },
+                { value: 'gift', label: '按奖品' },
+              ]}
+              onChange={groupBy}
+            />
+            {search}
+          </>
+        )}
         <label>
-          <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> 仅待办
+          <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> 仅待兑奖
         </label>
       </div>
       {tab === 3 &&
@@ -282,75 +342,119 @@ function Workspace({
           );
         })}
       {!receipts.length && <small>暂无奖品记录</small>}
-      {receipts.map((o) => (
-        <div className="gro-line gro-record" key={o.id}>
-          <span>
-            {name(o.student)}　{o.name}
-            <small>
-              {o.activity ? '中奖' : o.grantReason != null ? '教师发放' : '兑换 ' + o.price + ' 分'}　{date(o.created)}
-              {o.grantReason && <small>{o.grantReason}</small>}
-              {o.used && (
-                <small>
-                  {o.kind === 'physical' ? '领取' : o.kind === 'ticket' ? '使用' : '核销'}　{date(o.used)}
-                </small>
-              )}
-            </small>
-          </span>
-          {o.expired ? (
-            <small>已失效</small>
-          ) : o.used ? (
-            <small>{o.kind === 'physical' ? '已领' : '已用'}</small>
-          ) : o.kind === 'ticket' ? (
-            o.held ? (
-              <small>已预留</small>
-            ) : readonly || !v.students.some((s) => s.id === o.student) ? (
-              <small>已封存</small>
+      {grouped(
+        receipts,
+        group,
+        (o) => (group === 'student' ? o.student : o.prize),
+        (o) => (group === 'student' ? name(o.student) : o.name),
+        (o) => (
+          <div className="gro-line gro-record" key={o.id}>
+            <span>
+              {name(o.student)}　{o.name}
+              <small>
+                {o.activity ? '中奖' : o.grantReason != null ? '教师发放' : '兑换 ' + o.price + ' 分'}　
+                {date(o.created)}
+                {o.grantReason && <small>{o.grantReason}</small>}
+                {o.used && (
+                  <small>
+                    {o.kind === 'physical' ? '领取' : o.kind === 'ticket' ? '使用' : '核销'}　{date(o.used)}
+                  </small>
+                )}
+              </small>
+            </span>
+            {o.expired ? (
+              <small>已失效</small>
+            ) : o.used ? (
+              <small>{o.kind === 'physical' ? '已领' : '已用'}</small>
+            ) : o.kind === 'ticket' ? (
+              o.held ? (
+                <small>已预留</small>
+              ) : readonly || !v.students.some((s) => s.id === o.student) ? (
+                <small>已封存</small>
+              ) : (
+                <GlassButton variant="primary" onClick={() => draw(cls, o.student)}>
+                  去抽奖
+                </GlassButton>
+              )
+            ) : readonly ? (
+              <small>待办理</small>
             ) : (
-              <GlassButton variant="primary" onClick={() => draw(cls, o.student)}>
-                去抽奖
+              <GlassButton onClick={() => receive([o.id], !!o.activity)}>
+                {o.kind === 'physical' ? '领取' : '核销'}
               </GlassButton>
-            )
-          ) : readonly ? (
-            <small>待办理</small>
-          ) : (
-            <GlassButton onClick={() => receive([o.id], !!o.activity)}>
-              {o.kind === 'physical' ? '领取' : '核销'}
-            </GlassButton>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        ),
+      )}
     </div>
   );
-  const entries = v.entries.filter((e) => (tab !== 1 || p?.id === e.student) && matching(name(e.student) + e.label));
+  const entries = v.entries.filter(
+    (e) =>
+      (source === 'all' ||
+        source ===
+          (e.amount < 0 && e.source !== 'exchange'
+            ? 'undo'
+            : e.source === 'water' || e.source === 'exchange'
+              ? e.source
+              : 'class')) &&
+      (tab !== 1 || p?.id === e.student) &&
+      matching(name(e.student) + e.label),
+  );
   const logs = (
     <div className="gro-box gro-pad gro-stack">
       <div className="gro-line">
         <strong>积分明细</strong>
+        {tab !== 1 && (
+          <>
+            <GlassSegments
+              label="积分分组"
+              value={group}
+              options={[
+                { value: 'time', label: '按时间' },
+                { value: 'student', label: '按学生' },
+              ]}
+              onChange={groupBy}
+            />
+            <GrowthSelect aria-label="积分来源" value={source} onChange={(e) => bySource(e.target.value)}>
+              <option value="all">全部来源</option>
+              <option value="class">课堂记录</option>
+              <option value="water">手动浇灌</option>
+              <option value="exchange">奖品兑换</option>
+              <option value="undo">撤销</option>
+            </GrowthSelect>
+          </>
+        )}
         {tab !== 1 && <input placeholder="姓名或原因" value={query} onChange={(e) => filter(e.target.value)} />}
       </div>
       {!entries.length && <small>本学期暂无积分记录</small>}
-      {entries.map((e) => (
-        <div key={e.id} className="gro-line gro-record">
-          <span>
-            {name(e.student)}　{e.label}
-            <small>{new Date(e.created).toLocaleString('zh-CN')}</small>
-          </span>
-          <b>
-            {e.amount > 0 ? '+' : ''}
-            {e.amount}
-          </b>
-          {!readonly && e.source === 'water' && !v.entries.some((r) => r.source === 'undo' && r.ref === e.id) && (
-            <button
-              onClick={() => {
-                setConfirm({ type: 'undo', id: e.id });
-                open('undo');
-              }}
-            >
-              撤销
-            </button>
-          )}
-        </div>
-      ))}
+      {grouped(
+        entries,
+        group,
+        (e) => e.student,
+        (e) => name(e.student),
+        (e) => (
+          <div key={e.id} className="gro-line gro-record">
+            <span>
+              {name(e.student)}　{e.label}
+              <small>{new Date(e.created).toLocaleString('zh-CN')}</small>
+            </span>
+            <b>
+              {e.amount > 0 ? '+' : ''}
+              {e.amount}
+            </b>
+            {!readonly && e.source === 'water' && !v.entries.some((r) => r.source === 'undo' && r.ref === e.id) && (
+              <button
+                onClick={() => {
+                  setConfirm({ type: 'undo', id: e.id });
+                  open('undo');
+                }}
+              >
+                撤销
+              </button>
+            )}
+          </div>
+        ),
+      )}
     </div>
   );
   const personal = p && <Personal view={v} p={p} exchange={exchange} readonly={readonly} water={water} />;
@@ -395,8 +499,6 @@ function Workspace({
     </>
   );
   const titles = {
-    add: '添加奖品',
-    stock: '管理库存',
     exchange: '选择奖励',
     confirm: '确认兑换',
     undo: '撤销浇灌',
@@ -405,8 +507,8 @@ function Workspace({
   };
   return (
     <>
-      {!inline && (
-        <div className={tab === 1 ? 'gro-toolbar gro-individual' : 'gro-toolbar'}>
+      {!inline && !manage && (
+        <div className={tab === 1 || tab === 5 ? 'gro-toolbar gro-individual' : 'gro-toolbar'}>
           <div className="gro-line gro-head">
             <GlassButton onClick={() => (fromSeats ? seats(cls, selected || undefined) : back())}>
               <ArrowLeft size={16} /> {fromSeats ? '座位图' : student ? '学生画像' : '工具箱'}
@@ -532,52 +634,13 @@ function Workspace({
       )}
       {tab === 2 && (
         <div className="gro-box gro-pad gro-stack">
-          <div className="gro-line">
-            <strong>奖品库存</strong>
-            {search}
-            <GlassButton variant="primary" onClick={() => open('add')}>
-              添加奖品
-            </GlassButton>
-          </div>
-          {v.gifts
-            .filter((g) => matching(g.name))
-            .map((g) => (
-              <div className="gro-line gro-record" key={g.id}>
-                {price(g) && <Cone tier={v.rules.offers[g.id]} />}
-                <span>
-                  {g.name}
-                  <small>
-                    {g.scope ? '本班专属' : '跨班共享'}　{price(g) ? price(g) + ' 分' : '未设兑换'}{' '}
-                  </small>
-                </span>
-                {g.kind === 'physical' ? (
-                  <span>
-                    可兑 {g.stock}　 本班待领 {v.orders.filter((o) => o.prize === g.id && !o.used).length}
-                  </span>
-                ) : (
-                  <small>电子权益</small>
-                )}
-                <GlassButton
-                  disabled={g.kind === 'physical' && !g.stock}
-                  onClick={() => {
-                    setGift(g);
-                    open('grant');
-                  }}
-                >
-                  发放
-                </GlassButton>
-                {g.kind !== 'ticket' && (
-                  <GlassButton
-                    onClick={() => {
-                      setGift(g);
-                      open('stock');
-                    }}
-                  >
-                    管理
-                  </GlassButton>
-                )}
-              </div>
-            ))}
+          <Products
+            v={v}
+            action={(mode, g) => {
+              setGift(g);
+              open(mode);
+            }}
+          />
           {v.offline.map((o) => (
             <div className="gro-line" key={o.id}>
               离线抽奖　{o.name}
@@ -597,8 +660,7 @@ function Workspace({
       {tab === 4 && logs}
       {tab === 5 && (
         <>
-          <Settings key={v.revision} v={v} save={save} />
-          <div className="gro-line">当前学期　{v.name}</div>
+          <Settings v={v} busy={busy} save={save} />
         </>
       )}
       {project && spotlight && p?.id === spotlight && (
@@ -636,7 +698,17 @@ function Workspace({
           </div>,
           document.body,
         )}
-      {dialog === 'water' || dialog === 'grant' ? (
+      {dialog === 'archive' || dialog === 'stock' || dialog === 'product' ? (
+        <ProductDialog
+          g={gift}
+          v={v}
+          mode={dialog}
+          save={save}
+          busy={busy}
+          close={() => open(undefined)}
+          alert={alert}
+        />
+      ) : dialog === 'water' || dialog === 'grant' ? (
         <GroupAward
           view={v}
           gift={dialog === 'grant' ? gift : undefined}
@@ -656,19 +728,6 @@ function Workspace({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const data = new FormData(e.currentTarget);
-                  const value = (k: string) => String(data.get(k) ?? '');
-                  const exclusive = data.has('exclusive');
-                  if (dialog === 'add')
-                    save({
-                      type: 'add',
-                      name: value('name'),
-                      amount: +value('amount'),
-                      kind: value('kind') === 'voucher' ? 'voucher' : 'physical',
-                      tier: +value('tier'),
-                      exclusive,
-                    });
-                  if (dialog === 'stock') save({ type: 'stock', id: gift.id, amount: +value('amount'), exclusive });
-
                   if (dialog === 'confirm')
                     save({
                       type: 'exchange',
@@ -701,10 +760,10 @@ function Workspace({
                       ))}
                     </div>
                     {v.gifts
-                      .filter((g) => price(g) && (tier === -1 || v.rules.offers[g.id] === tier))
+                      .filter((g) => price(g) && (tier === -1 || tierOf(v.rules, g.price) === tier))
                       .map((g) => (
                         <div key={g.id} className="gro-line gro-choice">
-                          <Cone tier={v.rules.offers[g.id]} />
+                          <Cone tier={tierOf(v.rules, g.price)} />
                           <span>
                             {g.name}　{price(g)} 分
                           </span>
@@ -727,8 +786,8 @@ function Workspace({
                           </GlassButton>
                         </div>
                       ))}
-                    {!v.gifts.some((g) => price(g) && (tier < 0 || tier === v.rules.offers[g.id])) && (
-                      <p>本档暂无奖品，请在成长设置中关联奖品。</p>
+                    {!v.gifts.some((g) => price(g) && (tier < 0 || tier === tierOf(v.rules, g.price))) && (
+                      <p>本档暂无可兑换奖品。</p>
                     )}
                   </>
                 )}
@@ -764,49 +823,6 @@ function Workspace({
                         {name(o.student)}　{o.name}　{o.kind === 'physical' ? '确认已领取' : '确认已核销'}
                       </p>
                     ))}
-                {(dialog === 'add' || dialog === 'stock') && (
-                  <>
-                    {dialog === 'add' ? (
-                      <>
-                        <input name="name" required maxLength={120} placeholder="奖品名称" />
-                        <GrowthSelect
-                          aria-label="奖品类型"
-                          value={giftKind}
-                          onChange={(e) => kind(e.target.value)}
-                          name="kind"
-                        >
-                          <option value="physical">实物</option>
-                          <option value="voucher">奖券</option>
-                        </GrowthSelect>
-                        <GrowthSelect aria-label="兑换档位" name="tier">
-                          {caps.map((cap, i) => (
-                            <option value={i} key={i}>
-                              {cap}松果　{v.rules.costs[i]} 分
-                            </option>
-                          ))}
-                        </GrowthSelect>
-                      </>
-                    ) : (
-                      <strong>{gift.name}</strong>
-                    )}
-                    {(dialog === 'add' ? giftKind === 'physical' : gift.kind === 'physical') && (
-                      <label>
-                        {dialog === 'add' ? '实物入库数量' : '可兑 ' + gift.stock + ' 件，增减数量'}{' '}
-                        <input
-                          type="number"
-                          name="amount"
-                          min={dialog === 'add' ? 0 : -gift.stock}
-                          defaultValue={0}
-                          required
-                        />
-                      </label>
-                    )}
-                    <label>
-                      <input type="checkbox" defaultChecked={dialog === 'stock' && !!gift.scope} name="exclusive" />{' '}
-                      仅限本班使用
-                    </label>
-                  </>
-                )}
                 {dialog !== 'exchange' && (
                   <div className="gro-actions">
                     {dialog === 'confirm' && <GlassButton onClick={() => open(undefined)}>取消</GlassButton>}
