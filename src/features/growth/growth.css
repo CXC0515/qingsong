@@ -863,3 +863,42 @@ dialog .growth,
     order: -1;
   }
 }
+.gro-toolbar {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .gro-toolbar {
+    display: flex;
+    align-items: center;
+    gap: clamp(6px, 1vw, 18px);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .gro-toolbar .gro-head {
+    display: contents;
+  }
+  .gro-toolbar .gro-head > .qs-button-host:last-child {
+    order: 5;
+    margin-left: auto;
+  }
+  .gro-toolbar .gro-select {
+    order: 4;
+    max-width: 150px;
+  }
+  .gro-toolbar .gro-navigation,
+  .gro-toolbar .gro-modes {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .gro-toolbar .qs-segments [data-value] {
+    padding-inline: clamp(8px, 1vw, 15px);
+  }
+  .gro-toolbar .gro-navigation .qs-segment-scroll:first-child .qs-segments [data-value] {
+    padding-inline: clamp(7px, 1vw, 14px);
+  }
+  .gro-toolbar .qs-button-host {
+    flex-shrink: 0;
+  }
+}

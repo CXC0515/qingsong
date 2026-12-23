@@ -34,12 +34,14 @@ export function Personal({
   exchange,
   water,
   readonly,
+  privateView = false,
 }: {
   view: GrowthView;
   p: Pupil;
   exchange: (i: number) => void;
   water: () => void;
   readonly: boolean;
+  privateView?: boolean;
 }) {
   const previous = useRef({ id: p.id, total: p.total });
   const [gain, setGain] = useState(0);
@@ -92,24 +94,28 @@ export function Personal({
         ))}
       </div>
       <div className="gro-pad gro-stack">
-        <div className="gro-line">
-          <span>
-            可用 <b>{p.balance}</b> 分
-          </span>
-          <span>
-            累计 <b>{p.total}</b> 分
-          </span>
-          <span>抽奖 {p.tickets} 次</span>
-        </div>
-        <progress max={next ? next - start : 1} value={next ? p.total - start : 1} />
-        <small>
-          {next ? '再得 ' + (next - p.total) + ' 分长成' + stages[stage + 1] : '已长成苍松'}　
-          {p.balance < 0
-            ? '后续积分先抵扣欠分'
-            : ripe.length
-              ? ripe.map((_, i) => caps[i] + '松果').join('、') + '已成熟'
-              : '距普通松果还差 ' + (rules.costs[0] - p.balance) + ' 分'}
-        </small>
+        {!privateView && (
+          <>
+            <div className="gro-line">
+              <span>
+                可用 <b>{p.balance}</b> 分
+              </span>
+              <span>
+                累计 <b>{p.total}</b> 分
+              </span>
+              <span>抽奖 {p.tickets} 次</span>
+            </div>
+            <progress max={next ? next - start : 1} value={next ? p.total - start : 1} />
+            <small>
+              {next ? '再得 ' + (next - p.total) + ' 分长成' + stages[stage + 1] : '已长成苍松'}　
+              {p.balance < 0
+                ? '后续积分先抵扣欠分'
+                : ripe.length
+                  ? ripe.map((_, i) => caps[i] + '松果').join('、') + '已成熟'
+                  : '距普通松果还差 ' + (rules.costs[0] - p.balance) + ' 分'}
+            </small>
+          </>
+        )}
         {!readonly && (
           <div className="gro-actions">
             <GlassButton variant="primary" onClick={water}>
@@ -127,6 +133,7 @@ export function Forest({
   pick,
   selected,
   project,
+  interactive = false,
   batch,
   present,
 }: {
@@ -134,6 +141,7 @@ export function Forest({
   pick: (id: string) => void;
   selected: string;
   project: boolean;
+  interactive?: boolean;
   batch?: () => void;
   present?: () => void;
 }) {
@@ -229,7 +237,7 @@ export function Forest({
                     <button
                       key={p.id}
                       aria-pressed={!project && selected === p.id}
-                      disabled={project}
+                      disabled={project && !interactive}
                       onClick={() => pick(p.id)}
                     >
                       <Pine stage={stageOf(rules, p.total)} />
@@ -257,7 +265,7 @@ export function Forest({
                     className="gro-seat"
                     aria-label={p.name + ' ' + p.number}
                     aria-pressed={!project && p.id === selected}
-                    disabled={project}
+                    disabled={project && !interactive}
                     onClick={() => pick(p.id)}
                   >
                     <Pine stage={stageOf(rules, p.total)} />

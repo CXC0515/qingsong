@@ -81,6 +81,7 @@ function Workspace({
   const [ids, setIds] = useState<string[]>([]),
     [query, filter] = useState(''),
     [pending, setPending] = useState(false);
+  const [spotlight, focusPupil] = useState('');
   const [project, projecting] = useState(false),
     [busy, working] = useState(false),
     [retry, setRetry] = useState<Mutation>();
@@ -126,7 +127,7 @@ function Workspace({
     if (!project) return;
     const timer = setInterval(() => load(true), 3000);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') projecting(false);
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) projecting(false);
     };
     window.addEventListener('keydown', key);
     return () => {
@@ -379,7 +380,7 @@ function Workspace({
   return (
     <>
       {!inline && (
-        <>
+        <div className="gro-toolbar">
           <div className="gro-line gro-head">
             <GlassButton onClick={() => (fromSeats ? seats(cls, selected || undefined) : back())}>
               <ArrowLeft size={16} /> {fromSeats ? '座位图' : student ? '学生画像' : '工具箱'}
@@ -415,7 +416,21 @@ function Workspace({
               />
             )}
           </div>
-        </>
+          {p && tab === 0 && (
+            <div className="gro-line gro-modes">
+              <GlassSegments<string>
+                label="选人方式"
+                value={list ? 'list' : 'forest'}
+                options={[
+                  { value: 'forest', label: '松林' },
+                  { value: 'list', label: '名册' },
+                ]}
+                onChange={(k) => setList(k === 'list')}
+              />
+              <GlassButton onClick={() => showReplay(true)}>成长回放</GlassButton>
+            </div>
+          )}
+        </div>
       )}
       {readonly && <p>历史学期，仅供查看</p>}
       {!dialog && alert}
@@ -427,18 +442,6 @@ function Workspace({
       {!p && tab < 2 && <p>班级暂无在读学生，请先添加学生。</p>}
       {p && tab === 0 && (
         <>
-          <div className="gro-line">
-            <GlassSegments<string>
-              label="选人方式"
-              value={list ? 'list' : 'forest'}
-              options={[
-                { value: 'forest', label: '松林' },
-                { value: 'list', label: '名册' },
-              ]}
-              onChange={(k) => setList(k === 'list')}
-            />
-            <GlassButton onClick={() => showReplay(true)}>成长回放</GlassButton>
-          </div>
           {replay && (
             <ResponsiveDialog title="成长回放" onClose={() => showReplay(false)}>
               <div className="growth">
@@ -578,10 +581,28 @@ function Workspace({
           <div className="gro-line">当前学期　{v.name}</div>
         </>
       )}
+      {project && spotlight && p?.id === spotlight && (
+        <ResponsiveDialog title="个人成长" onClose={() => focusPupil('')}>
+          <div className="growth gro-stack">
+            <Personal privateView view={v} p={p} exchange={exchange} readonly={readonly} water={water} />
+            {message && <span role="status">{message}</span>}
+          </div>
+        </ResponsiveDialog>
+      )}
       {project &&
         createPortal(
           <div className="growth gro-project">
-            <Forest view={v} pick={() => {}} selected="" project />
+            <Forest
+              view={v}
+              interactive
+              pick={(id) => {
+                select(id);
+                focusPupil(id);
+                note('');
+              }}
+              selected={spotlight}
+              project
+            />
             <button onClick={() => projecting(false)}>退出投屏</button>
             {error && <span>连接中断，正在重试</span>}
           </div>,
@@ -668,7 +689,7 @@ function Workspace({
                     </label>
                   </div>
                   <input name="reason" required maxLength={120} aria-label="浇灌原因" defaultValue="教师浇灌" />
-                  {ids.length === 1 && ids[0] === p.id && (
+                  {!project && ids.length === 1 && ids[0] === p.id && (
                     <p>
                       可用 {p.balance} → {p.balance + amount} 分　{stages[stageOf(v.rules, p.total + amount)]}
                     </p>
@@ -678,7 +699,8 @@ function Workspace({
               {dialog === 'exchange' && (
                 <>
                   <strong>
-                    {p.name}　可用 {p.balance} 分
+                    {p.name}
+                    {!project && <>　可用 {p.balance} 分</>}
                   </strong>
                   <div className="gro-line">
                     {caps.map((a, i) => (
@@ -711,7 +733,9 @@ function Workspace({
                           {g.kind === 'physical' && !g.stock
                             ? '缺货'
                             : price(g) > p.balance
-                              ? '差 ' + (price(g) - p.balance) + ' 分'
+                              ? project
+                                ? '积分不足'
+                                : '差 ' + (price(g) - p.balance) + ' 分'
                               : '选择'}
                         </button>
                       </div>
@@ -726,9 +750,13 @@ function Workspace({
                   <strong>
                     {p.name}　{gift.name}
                   </strong>
-                  <p>
-                    可用积分 {p.balance} → {p.balance - price(gift)}　累计 {p.total} 分不变
-                  </p>
+                  {project ? (
+                    <p>兑换需要 {price(gift)} 分</p>
+                  ) : (
+                    <p>
+                      可用积分 {p.balance} → {p.balance - price(gift)}　累计 {p.total} 分不变
+                    </p>
+                  )}
                   {gift.kind === 'physical' && (
                     <label>
                       <input type="checkbox" name="immediate" /> 当场领取（未勾选则预留一件）
