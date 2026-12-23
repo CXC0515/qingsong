@@ -1,9 +1,10 @@
-import {readGrowth} from '../../services/growthApi'
+import { importRoster } from './drawRoster';
+import { readGrowth } from '../../services/growthApi';
 import { ArrowLeft, ChevronsUpDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
-import { defaultPool, distribution, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
+import { defaultPool, distribution, maxStudentDraws, games, nextParticipant, rewardImportLimitBytes, slotSymbols, tiers, type Activity, type ActivityDetail, type Game, type Package, type Pool, type CataloguePrize } from '../../domain/classroomRewards';
 import type { SchoolClass, Student } from '../../domain/types';
 import { rewardsApi, type StartActivity } from '../../services/classroomRewardsApi';
 import { mathPrizePreset } from './mathPrizePreset';
@@ -34,12 +35,12 @@ const idsFor = (students: Student[], classId: string) => students
   .filter(student => student.classId === classId && (!('enrollmentStatus' in student) || student.enrollmentStatus === 'active'))
   .sort((a, b) => a.studentNo.localeCompare(b.studentNo, 'zh-CN', { numeric: true })).map(student => student.id);
 
-export default function ClassroomRewards({ classes, students, initialClassId, initialActivityId, onBackToToolbox }: {
-  classes: SchoolClass[]; students: Student[]; initialClassId: string; initialActivityId?: string;
+export default function ClassroomRewards({ classes, students, initialClassId, initialActivityId, initialPupil, onBackToToolbox }: {
+  classes: SchoolClass[]; students: Student[]; initialClassId: string; initialActivityId?: string; initialPupil?:string;
   onBackToToolbox: () => void;
 }) {
-  const [classId, setClass] = useState(initialClassId);
-  const [participantIds, setParticipants] = useState(() => idsFor(students, initialClassId));
+  const classId=initialClassId;
+  const [participantIds, setParticipants] = useState<string[]>([]);
   const [view, setView] = useState<View>(initialActivityId ? 'history' : 'setup');
   const [settingsView, setSettingsView] = useState<SettingsView>('catalogue');
   const [stageOpen, setStageOpen] = useState(false);
@@ -48,16 +49,21 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [catalogue, setCatalogue] = useState<CataloguePrize[]>([]);
-  const [packageId, setPackageId] = useState('');
+  const [packageId, setPackageId] = useState(mathPrizePreset.id);
   const [packageDialog, setPackageDialog] = useState<{ id: string; revision: number; name: string } | null>(null);
   const [managedPackageId, setManagedPackageId] = useState('');
   const [managedPool, setManagedPool] = useState<Pool>(defaultPool);
-  const [pool, setPool] = useState<Pool>(defaultPool);
+  const [pool, setPool] = useState<Pool>(()=>({...structuredClone(mathPrizePreset.pool),maxWins:maxStudentDraws}));
   const [game, setGame] = useState<Game>('wheel');
   const [name, setName] = useState('课堂奖励');
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(dateNow);
-  const [useTickets,useEarned]=useState(false)
+  const [useTickets, useEarned] = useState(true);
+  const [credits,setCredits]=useState<Record<string,number>>({});
+  const [once,setOnce]=useState(!!initialPupil);
+  const [refresh, refreshList] = useState(0);
+  const [individual, setIndividual] = useState(initialPupil);
+  const rosterFile=useRef<HTMLInputElement>(null);
   const [passes, setPasses] = useState(1);
   const [drawCounts, setDrawCounts] = useState<Record<string, number>>({});
   const [countEditor, setCountEditor] = useState<{ studentId?: string; title: string; count: number; canReset: boolean } | null>(null);
@@ -86,9 +92,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     return student ? [student] : [];
   });
   const available = distribution(pool, [], game).reduce((sum, item) => sum + item.quantity, 0);
+  const ticketDraws = (id: string) => once ? 1 : Math.min(maxStudentDraws, credits[id] ?? 0);
   const scheduled = selectedRoster.map(student => ({
     id: student.id,
-    count: Object.hasOwn(drawCounts, student.id) ? drawCounts[student.id] : passes,
+    count: useTickets ? ticketDraws(student.id) : (drawCounts[student.id] ?? passes),
   }));
   const plannedDraws = scheduled.reduce((total, student) => total + student.count, 0);
   const canReachWinLimitEarly = scheduled.some(student => student.count > pool.maxWins);
@@ -131,11 +138,40 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     return () => { current = false; };
   }, [view, filter, historyRevision]);
 
-  useEffect(()=>{if(initialClassId!==classId)selectClass(initialClassId)},[initialClassId]);
-  function selectClass(id: string) {
-    setClass(id);useEarned(false);
+  useEffect(() => {
+    if (!useTickets || !classId || view !== 'setup' || detail) return;
+    let current = true;
+    setParticipants([]);
+    setCredits({});
+    readGrowth(classId)
+      .then(data => {
+        if (!current) return;
+        const eligible = data.students.filter(p => p.tickets > 0);
+        setCredits(Object.fromEntries(eligible.map(p => [p.id, p.tickets])));
+        setParticipants(eligible.filter(p => !individual || p.id === individual).map(p => p.id));
+        const stock = new Map(data.gifts.filter(g => g.kind === 'physical').map(g => [g.id, g.stock]));
+        setPool(prev => ({
+          ...prev,
+          prizes: prev.prizes.map(p =>
+            p.kind === 'physical' && stock.has(p.id) ? { ...p, quantity: Math.min(p.quantity, stock.get(p.id)!) } : p,
+          ),
+        }));
+      })
+      .catch(() => {
+        if (current) setError('未能读取抽奖机会，未扣次数，请重新选择有机会的学生。');
+      });
+    return () => {
+      current = false;
+    };
+  }, [classId, useTickets, view, !!detail, refresh, individual]);
+  function sourceMode(mode: string) {
+    if (busy || useTickets === (mode === 'earned')) return false;
+    setError('');
+    setNotice('');
+    setParticipants([]);
     setDrawCounts({});
-    setParticipants(idsFor(students, id));
+    setPasses(1);
+    useEarned(mode === 'earned');
   }
 
   function moveStudent(index: number, offset: number) {
@@ -156,6 +192,7 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
       if (source === 'offline') {
         const blob = await rewardsApi.html(activity.id);
         downloadFile(activity.name + '-' + activity.date + '.html', blob);
+        if(useTickets)refreshList(n=>n+1);
         setNotice('已发起下载，请确认 HTML 已保存。');
       } else {
         await readDetail(activity.id);
@@ -284,11 +321,10 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
     {view === 'setup' && <>
       <section className="qr-box qr-start space-y-3">
         <div className="qr-start-fields">
-          <strong>{activeClasses.find(item=>item.id===classId)?.name??'请先选择班级'}</strong>
           <label>奖品套餐<select className="qr-input" aria-label="套用奖池套餐" disabled={busy} value={packageId} onChange={event => {
             const selected = packageChoices.find(item => item.id === event.target.value);
             setPackageId(event.target.value);
-            setPool(selected ? structuredClone(selected.pool) : defaultPool());
+            setPool(selected ? {...structuredClone(selected.pool),maxWins:selected.id===mathPrizePreset.id&&useTickets?maxStudentDraws:selected.pool.maxWins} : defaultPool());
           }}><option value="">空白奖池</option>{mathPresetOption}{packages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>玩法<select className="qr-input" value={game} onChange={event => setGame(event.target.value as Game)}>
             {Object.entries(games).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
@@ -307,55 +343,177 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </div>
       </section>
       <div className="qr-start-options">
-        <div className="qr-box space-y-2"><strong>次数来源</strong><div className="qr-actions">
-          <GlassButton variant={!useTickets?'primary':'secondary'} onClick={()=>selectClass(classId)}>老师指定</GlassButton>
-          <GlassButton variant={useTickets?'primary':'secondary'} disabled={busy||!classId} onClick={()=>run(async()=>{
-            const people=(await readGrowth(classId)).students.filter(p=>p.tickets>0)
-            if(!people.length)throw Error('本班暂无可用机会，请先在课堂奖励中兑换。')
-            useEarned(true);setParticipants(people.map(p=>p.id));setDrawCounts(Object.fromEntries(people.map(p=>[p.id,Math.min(20,p.tickets)])))
-          })}>使用已兑换机会</GlassButton></div>
-          <small>新增实物按本场份数首次入库。已有实物共用库存。离线包提前预留，请在导入后到奖品库存释放余量。</small></div>
+        <section className="qr-box space-y-3">
+          <div className="qr-list-row">
+            <strong>{activeClasses.find(item => item.id === classId)?.name ?? '请先选择班级'}　参与名单</strong>
+            <GlassSegments<string>
+              label="次数来源"
+              value={useTickets ? 'earned' : 'extra'}
+              options={[
+                { value: 'earned', label: '使用已有机会' },
+                { value: 'extra', label: '额外抽奖' },
+              ]}
+              onChange={sourceMode}
+            />
+          </div>
+          {useTickets ? (
+            <div className="qr-list-row">
+              <GlassButton
+                disabled={busy || !classId}
+                onClick={() => {
+                  setError('');
+                  setIndividual(undefined);
+                  refreshList(n => n + 1);
+                }}
+              >
+                全选有机会的学生
+              </GlassButton>
+              <GlassSegments<string>
+                label="抽奖次数"
+                value={once ? 'one' : 'all'}
+                options={[
+                  { value: 'all', label: '按剩余次数' },
+                  { value: 'one', label: '每人一次' },
+                ]}
+                onChange={v => setOnce(v === 'one')}
+              />
+            </div>
+          ) : (
+            <div className="qr-actions">
+              <GlassButton disabled={busy} onClick={() => rosterFile.current?.click()}>
+                导入名单
+              </GlassButton>
+              <input
+                ref={rosterFile}
+                type="file"
+                hidden
+                accept=".xlsx,.csv,.txt"
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file)
+                    void run(async () => {
+                      const ids = await importRoster(file, currentRoster);
+                      setParticipants(ids);
+                      setDrawCounts({});
+                      setNotice('已选择 ' + ids.length + ' 人');
+                    });
+                }}
+              />
+              <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选</GlassButton>
+              <small>不扣已有次数。导入本班学号或姓名，每行一人，支持 XLSX、CSV、TXT。</small>
+            </div>
+          )}
+          {useTickets && (
+            <p className="text-sm">
+              {selectedRoster.length === 1 ? selectedRoster[0].name + '　' : ''}
+              {selectedRoster.length ? '每抽一次扣一次，未抽保留。' : '暂未选择有机会的学生。'}
+              {!once &&
+                selectedRoster.some(s => credits[s.id] > maxStudentDraws) &&
+                '每人每场最多抽 ' + maxStudentDraws + ' 次。'}
+            </p>
+          )}
+          <details>
+            <summary className="min-h-11 cursor-pointer py-2">
+              已选 {selectedRoster.length} 人，共 {plannedDraws} 次
+            </summary>
+            <div className="qr-actions">
+              {!useTickets && (
+                <GlassButton
+                  aria-haspopup="dialog"
+                  onClick={() => setCountEditor({ title: '默认每人可抽次数', count: passes, canReset: false })}
+                >
+                  默认每人 {passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
+                </GlassButton>
+              )}
+              <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
+              <GlassButton
+                disabled={participantIds.length < 2}
+                onClick={() => {
+                  const next = [...participantIds];
+                  for (let index = next.length - 1; index > 0; index--) {
+                    const other = Math.floor(Math.random() * (index + 1));
+                    [next[index], next[other]] = [next[other], next[index]];
+                  }
+                  setParticipants(next);
+                }}
+              >
+                随机排序
+              </GlassButton>
+            </div>
+            <div className="qr-roster">
+              {[
+                ...selectedRoster,
+                ...currentRoster.filter(
+                  student => (!useTickets || credits[student.id] > 0) && !participantIds.includes(student.id),
+                ),
+              ].map(student => {
+                const index = participantIds.indexOf(student.id);
+                return (
+                  <div className="qr-list-row qr-roster-row" key={student.id}>
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={index >= 0}
+                        onChange={event =>
+                          setParticipants(
+                            event.target.checked
+                              ? [...participantIds, student.id]
+                              : participantIds.filter(id => id !== student.id),
+                          )
+                        }
+                      />
+                      <span>
+                        {index >= 0 ? index + 1 + '. ' : ''}
+                        {student.studentNo} {student.name}
+                        {useTickets ? '　剩 ' + credits[student.id] + ' 次' : ''}
+                      </span>
+                    </label>
+                    {index >= 0 && (
+                      <div className="qr-actions qr-roster-actions">
+                        {useTickets ? (
+                          <span>本场 {ticketDraws(student.id)} 次</span>
+                        ) : (
+                          <GlassButton
+                            aria-haspopup="dialog"
+                            aria-label={
+                              student.studentNo +
+                              ' ' +
+                              student.name +
+                              ' 可抽次数：' +
+                              (drawCounts[student.id] ?? passes) +
+                              ' 次'
+                            }
+                            onClick={() =>
+                              setCountEditor({
+                                studentId: student.id,
+                                title: student.studentNo + ' ' + student.name + ' 可抽次数',
+                                count: drawCounts[student.id] ?? passes,
+                                canReset: Object.hasOwn(drawCounts, student.id),
+                              })
+                            }
+                          >
+                            {drawCounts[student.id] ?? passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
+                          </GlassButton>
+                        )}
+                        <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>
+                          上移
+                        </GlassButton>
+                        <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>
+                          下移
+                        </GlassButton>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        </section>
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">调整本场奖池</summary>
           <PoolEditor pool={pool} catalogue={catalogue} onChange={setPool} showBindings={game === 'slot'} />
           <GlassButton disabled={busy} onClick={() => openPackage()}>{packageId ? '另存为新套餐' : '保存为新套餐'}</GlassButton>
-        </details>
-        <details className="qr-box"><summary className="min-h-11 cursor-pointer py-2">参与名单（{selectedRoster.length} 人，{plannedDraws} 次）</summary>
-          <div className="qr-actions">
-            <GlassButton aria-haspopup="dialog" onClick={() => setCountEditor({ title: '默认每人可抽次数', count: passes, canReset: false })}>
-              默认每人 {passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
-            </GlassButton>
-            <GlassButton onClick={() => setParticipants(idsFor(students, classId))}>全选并按学号排列</GlassButton>
-            <GlassButton onClick={() => setParticipants([])}>清空</GlassButton>
-            <GlassButton disabled={participantIds.length < 2} onClick={() => {
-              const next = [...participantIds];
-              for (let index = next.length - 1; index > 0; index--) {
-                const other = Math.floor(Math.random() * (index + 1));
-                [next[index], next[other]] = [next[other], next[index]];
-              }
-              setParticipants(next);
-            }}>随机排序</GlassButton>
-          </div>
-          <div className="qr-roster">
-            {[...selectedRoster,
-              ...currentRoster.filter(student => !participantIds.includes(student.id))].map(student => {
-                const index = participantIds.indexOf(student.id);
-                return <div className="qr-list-row qr-roster-row" key={student.id}>
-                  <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={index >= 0} onChange={event =>
-                    setParticipants(event.target.checked ? [...participantIds, student.id] : participantIds.filter(id => id !== student.id))} />
-                    <span>{index >= 0 ? (index + 1) + '. ' : ''}{student.studentNo} {student.name}</span></label>
-                  {index >= 0 && <div className="qr-actions qr-roster-actions">
-                    <GlassButton aria-haspopup="dialog" aria-label={student.studentNo + ' ' + student.name + ' 可抽次数：' + (drawCounts[student.id] ?? passes) + ' 次'}
-                      onClick={() => setCountEditor({ studentId: student.id, title: student.studentNo + ' ' + student.name + ' 可抽次数',
-                        count: drawCounts[student.id] ?? passes, canReset: Object.hasOwn(drawCounts, student.id) })}>
-                      {drawCounts[student.id] ?? passes} 次 <ChevronsUpDown size={16} aria-hidden="true" />
-                    </GlassButton>
-                    <GlassButton disabled={index === 0} onClick={() => moveStudent(index, -1)}>上移</GlassButton>
-                    <GlassButton disabled={index === participantIds.length - 1} onClick={() => moveStudent(index, 1)}>下移</GlassButton>
-                  </div>}
-                </div>;
-              })}
-          </div>
         </details>
         <details className="qr-box">
           <summary className="min-h-11 cursor-pointer py-2">活动信息</summary>
@@ -431,8 +589,9 @@ export default function ClassroomRewards({ classes, students, initialClassId, in
         </GlassButton>
       </>}>
       <p className="break-words text-sm font-semibold">{name}</p>
-      <p className="text-sm">{activeClasses.find(item => item.id === classId)?.name}　{selectedRoster.length} 人</p>
-      <p className="text-sm">本场最多抽 {plannedDraws} 次，每人最多中奖 {pool.maxWins} 次。</p>
+      <p className="text-sm">{activeClasses.find(item => item.id === classId)?.name}　{selectedRoster.length===1?selectedRoster[0].name:selectedRoster.length+' 人'}</p>
+      <p className="text-sm">{useTickets?(startSource==='online'?'实际抽取一次扣一次。':'先预留抽奖机会，导入结果后结算，关闭离线包释放余量。'):'额外抽奖，不扣已有次数。'}</p>
+      <p className="text-sm">本场最多抽 {plannedDraws} 次。{canReachWinLimitEarly&&<>每人最多中奖 {pool.maxWins} 次。</>}</p>
       {canReachWinLimitEarly && <p className="text-sm">有学生的可抽次数高于中奖上限。该学生一旦抽中达到上限，就跳过剩余次数。</p>}
       <p className="text-sm">{startSource === 'online' ? '确认后将创建活动并打开抽奖舞台。' : '抽奖结束后，请导出 JSON 并在活动记录中导入。'}</p>
       {error && <p role="alert" className="qr-message">{error}</p>}

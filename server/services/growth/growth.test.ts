@@ -339,3 +339,62 @@ scenario('回放沿用固定座位，兑换只扣余额，规则变化按发生�
   assert.equal(stageOf(replay[3].rules, 6), 1);
   assert.deepEqual(a.read().entries, before.entries);
 });
+scenario('直接发放不扣积分，重复提交不多发，库存不足整批回滚', () => {
+  const { classId, student, request, run, read } = setup();
+  const other = createStudent({ name: '学生乙', classId, studentNo: '02' }).id;
+  run({ type: 'add', name: '笔', kind: 'physical', amount: 2, exclusive: false, tier: 0 });
+  const grant = {
+    type: 'grant',
+    id: read().gifts[0].id,
+    ids: [student, other, student],
+    amount: 2,
+    reason: '乐于助人',
+  };
+  assert.throws(() => run(grant));
+  assert.equal(read().orders.length, 0);
+  const req = request({ ...grant, amount: 1 });
+  writeGrowth(req);
+  writeGrowth(req);
+  assert.equal(read().gifts[0].stock, 0);
+  assert.equal(read().orders.length, 2);
+  assert.equal(read().orders[0].grantReason, grant.reason);
+  run({ ...grant, id: 'ticket' });
+  assert.deepEqual(
+    read().students.map((s) => [s.balance, s.tickets]),
+    [
+      [0, 2],
+      [0, 2],
+    ],
+  );
+  run({ type: 'settings', rules: { ...read().rules, quick: [7, 9] } });
+  assert.deepEqual(read().rules.quick, [7, 9]);
+  const a = createActivity({
+    classId,
+    participantIds: [student],
+    name: '额外',
+    id: uuid(),
+    date: today(),
+    source: 'online',
+    game: 'wheel',
+    reason: '',
+    passes: 1,
+    useTickets: false,
+    pool: { ...defaultPool(), prizes: [{ id: 'card', name: '卡', tier: 'common', quantity: 1, kind: 'voucher' }] },
+  });
+  const id = uuid();
+  drawOnline(a.id, id, 0);
+  finishOnline(a.id, id, false);
+  assert.equal(read().students[0].tickets, 2);
+  const win = read().orders.find((o) => o.activity === a.id)!;
+  assert.ok(win.created);
+  assert.equal(win.used, null);
+  run({ type: 'receive', ids: [win.id], draw: true });
+  assert.equal(
+    read().orders.find((o) => o.id === win.id)?.used,
+    (
+      db.prepare('SELECT occurred_at FROM classroom_reward_events WHERE reward_id=?').get(win.id) as {
+        occurred_at: string;
+      }
+    ).occurred_at,
+  );
+});

@@ -1,4 +1,5 @@
-import { Replay, Timeline } from './History';
+import { GroupAward } from './GroupAward';
+import { Timeline } from './History';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClassroomViews, GrowthSelect } from './Controls';
@@ -14,7 +15,7 @@ import { Settings } from './Settings';
 import './growth.css';
 
 const tabs: Record<number, string> = { 0: '奖品兑换', 2: '奖品库存', 3: '奖品记录', 4: '积分明细' };
-type Dialog = 'water' | 'exchange' | 'confirm' | 'add' | 'stock' | 'undo' | 'close' | 'receive';
+type Dialog = 'grant' | 'water' | 'exchange' | 'confirm' | 'add' | 'stock' | 'undo' | 'close' | 'receive';
 interface Props {
   classes: SchoolClass[];
   initialClassId: string;
@@ -25,7 +26,7 @@ interface Props {
   changed?: () => void;
   seats: (cls: string, id?: string) => void;
   back: () => void;
-  draw: (id: string) => void;
+  draw: (id: string, pupil: string) => void;
 }
 export default function Growth(props: Props) {
   useEffect(() => {
@@ -69,17 +70,19 @@ function Workspace({
     [error, fail] = useState(''),
     [message, note] = useState('');
   const [sheet, setSheet] = useState(false);
-  const [list, setList] = useState(false),
-    [replay, showReplay] = useState(false);
+  const [list, setList] = useState(false);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => note(''), 2100);
+    return () => clearTimeout(timer);
+  }, [message]);
   const [tab, page] = useState(student && (!fromSeats || detail) && cls === initialClassId && !archive ? 1 : 0),
     [selected, select] = useState(cls === initialClassId ? student || '' : ''),
     [dialog, open] = useState<Dialog>();
   const [giftKind, kind] = useState('physical');
   const [gift, setGift] = useState<Gift>(),
-    [tier, setTier] = useState(-1),
-    [amount, setAmount] = useState(1);
-  const [ids, setIds] = useState<string[]>([]),
-    [query, filter] = useState(''),
+    [tier, setTier] = useState(-1);
+  const [query, filter] = useState(''),
     [pending, setPending] = useState(false);
   const [spotlight, focusPupil] = useState('');
   const [project, projecting] = useState(false),
@@ -125,9 +128,14 @@ function Workspace({
   }, [dialog, busy, project, tab, retry]);
   useEffect(() => {
     if (!project) return;
-    const timer = setInterval(() => load(true), 3000);
+    const timer = setInterval(() => {
+      if (!lock.current) void load(true);
+    }, 3000);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) projecting(false);
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        focusPupil('');
+        projecting(false);
+      }
     };
     window.addEventListener('keydown', key);
     return () => {
@@ -160,6 +168,7 @@ function Workspace({
       note(
         {
           water: '浇灌成功',
+          grant: '已发放',
           exchange: '兑换成功',
           receive: '已办理',
           undo: '已撤销',
@@ -214,11 +223,12 @@ function Workspace({
     note('');
     setPending(false);
   };
-  const water = () => {
-    setIds([p.id]);
-    setAmount(1);
-    open('water');
-  };
+  const water = (amount: number) => save({ type: 'water', ids: [p.id], amount, reason: '教师浇灌' });
+  const toast = message && (
+    <div className="gro-notice" role="status">
+      {message}
+    </div>
+  );
   const exchange = (i: number) => {
     setTier(i);
     open('exchange');
@@ -241,6 +251,7 @@ function Workspace({
   const search = (
     <input type="search" placeholder="姓名或奖品" value={query} onChange={(e) => filter(e.target.value)} />
   );
+  const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });
   const records = (
     <div className="gro-box gro-pad gro-stack">
       <div className="gro-line">
@@ -265,7 +276,7 @@ function Workspace({
                   )
                 }
               >
-                发放当前筛选的{draw ? '抽奖' : '兑换'}实物 {list.length} 件
+                确认领取当前筛选的{draw ? '中奖' : '兑换及发放'}实物 {list.length} 件
               </button>
             )
           );
@@ -276,7 +287,13 @@ function Workspace({
           <span>
             {name(o.student)}　{o.name}
             <small>
-              {o.activity ? '抽奖获得' : '兑换 ' + o.price + ' 分'}　{new Date(o.created).toLocaleString('zh-CN')}
+              {o.activity ? '中奖' : o.grantReason != null ? '教师发放' : '兑换 ' + o.price + ' 分'}　{date(o.created)}
+              {o.grantReason && <small>{o.grantReason}</small>}
+              {o.used && (
+                <small>
+                  {o.kind === 'physical' ? '领取' : o.kind === 'ticket' ? '使用' : '核销'}　{date(o.used)}
+                </small>
+              )}
             </small>
           </span>
           {o.expired ? (
@@ -284,11 +301,21 @@ function Workspace({
           ) : o.used ? (
             <small>{o.kind === 'physical' ? '已领' : '已用'}</small>
           ) : o.kind === 'ticket' ? (
-            <small>{o.held ? '已预留' : '可用'}</small>
+            o.held ? (
+              <small>已预留</small>
+            ) : readonly || !v.students.some((s) => s.id === o.student) ? (
+              <small>已封存</small>
+            ) : (
+              <GlassButton variant="primary" onClick={() => draw(cls, o.student)}>
+                去抽奖
+              </GlassButton>
+            )
           ) : readonly ? (
             <small>待办理</small>
           ) : (
-            <button onClick={() => receive([o.id], !!o.activity)}>{o.kind === 'physical' ? '领取' : '核销'}</button>
+            <GlassButton onClick={() => receive([o.id], !!o.activity)}>
+              {o.kind === 'physical' ? '领取' : '核销'}
+            </GlassButton>
           )}
         </div>
       ))}
@@ -368,7 +395,6 @@ function Workspace({
     </>
   );
   const titles = {
-    water: '直接浇灌',
     add: '添加奖品',
     stock: '管理库存',
     exchange: '选择奖励',
@@ -380,7 +406,7 @@ function Workspace({
   return (
     <>
       {!inline && (
-        <div className="gro-toolbar">
+        <div className={tab === 1 ? 'gro-toolbar gro-individual' : 'gro-toolbar'}>
           <div className="gro-line gro-head">
             <GlassButton onClick={() => (fromSeats ? seats(cls, selected || undefined) : back())}>
               <ArrowLeft size={16} /> {fromSeats ? '座位图' : student ? '学生画像' : '工具箱'}
@@ -403,10 +429,10 @@ function Workspace({
           </div>
           <div className="gro-navigation">
             {tab === 1 || tab === 5 ? (
-              <button className="gro-return" onClick={() => go(0)}>
+              <GlassButton onClick={() => go(0)}>
                 <ArrowLeft size={16} />
                 返回松林
-              </button>
+              </GlassButton>
             ) : (
               <GlassSegments<string>
                 label="课堂奖励"
@@ -416,6 +442,15 @@ function Workspace({
               />
             )}
           </div>
+          {p && tab === 1 && (
+            <GrowthSelect aria-label="选择学生" value={p.id} onChange={(e) => select(e.target.value)}>
+              {v.students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.number}　{s.name}
+                </option>
+              ))}
+            </GrowthSelect>
+          )}
           {p && tab === 0 && (
             <div className="gro-line gro-modes">
               <GlassSegments<string>
@@ -427,32 +462,21 @@ function Workspace({
                 ]}
                 onChange={(k) => setList(k === 'list')}
               />
-              <GlassButton onClick={() => showReplay(true)}>成长回放</GlassButton>
             </div>
           )}
         </div>
       )}
       {readonly && <p>历史学期，仅供查看</p>}
       {!dialog && alert}
-      {message && (
-        <div role="status" className="gro-notice">
-          {message}
-        </div>
-      )}
+      {!sheet && !spotlight && !dialog && toast}
       {!p && tab < 2 && <p>班级暂无在读学生，请先添加学生。</p>}
       {p && tab === 0 && (
         <>
-          {replay && (
-            <ResponsiveDialog title="成长回放" onClose={() => showReplay(false)}>
-              <div className="growth">
-                <Replay v={v} />
-              </div>
-            </ResponsiveDialog>
-          )}
           {sheet && (
             <ResponsiveDialog title="个人成长" onClose={() => setSheet(false)}>
               <div className="growth gro-stack">
-                {message && <span role="status">{message}</span>}
+                {toast}
+                {!dialog && alert}
                 {sideContent}
               </div>
             </ResponsiveDialog>
@@ -482,8 +506,6 @@ function Workspace({
                     readonly
                       ? undefined
                       : () => {
-                          setIds(v.students.map((s) => s.id));
-                          setAmount(1);
                           open('water');
                         }
                   }
@@ -498,17 +520,6 @@ function Workspace({
       {inline && p && personal}
       {!inline && p && tab === 1 && (
         <>
-          <div className="gro-line">
-            <GrowthSelect aria-label="选择学生" value={p.id} onChange={(e) => select(e.target.value)}>
-              {v.students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.number}　{s.name}
-                </option>
-              ))}
-            </GrowthSelect>
-
-            {!readonly && <button onClick={() => draw(cls)}>课堂抽奖</button>}
-          </div>
           <div className="gro-personal">
             {personal}
             <div className="gro-stack">
@@ -524,9 +535,9 @@ function Workspace({
           <div className="gro-line">
             <strong>奖品库存</strong>
             {search}
-            <button className="gro-primary" onClick={() => open('add')}>
+            <GlassButton variant="primary" onClick={() => open('add')}>
               添加奖品
-            </button>
+            </GlassButton>
           </div>
           {v.gifts
             .filter((g) => matching(g.name))
@@ -546,15 +557,24 @@ function Workspace({
                 ) : (
                   <small>电子权益</small>
                 )}
+                <GlassButton
+                  disabled={g.kind === 'physical' && !g.stock}
+                  onClick={() => {
+                    setGift(g);
+                    open('grant');
+                  }}
+                >
+                  发放
+                </GlassButton>
                 {g.kind !== 'ticket' && (
-                  <button
+                  <GlassButton
                     onClick={() => {
                       setGift(g);
                       open('stock');
                     }}
                   >
                     管理
-                  </button>
+                  </GlassButton>
                 )}
               </div>
             ))}
@@ -585,7 +605,8 @@ function Workspace({
         <ResponsiveDialog title="个人成长" onClose={() => focusPupil('')}>
           <div className="growth gro-stack">
             <Personal privateView view={v} p={p} exchange={exchange} readonly={readonly} water={water} />
-            {message && <span role="status">{message}</span>}
+            {toast}
+            {!dialog && alert}
           </div>
         </ResponsiveDialog>
       )}
@@ -603,234 +624,201 @@ function Workspace({
               selected={spotlight}
               project
             />
-            <button onClick={() => projecting(false)}>退出投屏</button>
+            <button
+              onClick={() => {
+                focusPupil('');
+                projecting(false);
+              }}
+            >
+              退出投屏
+            </button>
             {error && <span>连接中断，正在重试</span>}
           </div>,
           document.body,
         )}
-      {dialog && (
-        <ResponsiveDialog title={titles[dialog]} busy={busy} onClose={() => open(undefined)}>
-          <div className="growth gro-stack">
-            {alert}
-            <form
-              className="gro-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                const value = (k: string) => String(data.get(k) ?? '');
-                const exclusive = data.has('exclusive');
-                if (dialog === 'add')
-                  save({
-                    type: 'add',
-                    name: value('name'),
-                    amount: +value('amount'),
-                    kind: value('kind') === 'voucher' ? 'voucher' : 'physical',
-                    tier: +value('tier'),
-                    exclusive,
-                  });
-                if (dialog === 'stock') save({ type: 'stock', id: gift.id, amount: +value('amount'), exclusive });
-                if (dialog === 'water') save({ type: 'water', ids, amount, reason: value('reason') });
-                if (dialog === 'confirm')
-                  save({
-                    type: 'exchange',
-                    student: p.id,
-                    id: gift.id,
-                    price: price(gift),
-                    immediate: data.has('immediate'),
-                    name: gift.name,
-                  });
-                if (confirm && ['undo', 'receive', 'close'].includes(dialog)) save(confirm);
-              }}
-            >
-              {dialog === 'water' && (
-                <>
-                  <div className="gro-line">
-                    {ids.length === 1 ? name(ids[0]) : '已选 ' + ids.length + ' 人'}
-                    <button
-                      type="button"
-                      onClick={() => setIds(ids.length === v.students.length ? [] : v.students.map((s) => s.id))}
-                    >
-                      {ids.length === v.students.length ? '清空' : '全选'}
-                    </button>
-                  </div>
-                  <details>
-                    <summary>选择学生</summary>
-                    <div className="gro-columns">
-                      {v.students.map((s) => (
-                        <label key={s.id}>
-                          <input
-                            type="checkbox"
-                            checked={ids.includes(s.id)}
-                            onChange={(e) =>
-                              setIds(e.target.checked ? [...ids, s.id] : ids.filter((id) => id !== s.id))
-                            }
-                          />{' '}
-                          {s.number} {s.name}
-                        </label>
+      {dialog === 'water' || dialog === 'grant' ? (
+        <GroupAward
+          view={v}
+          gift={dialog === 'grant' ? gift : undefined}
+          save={save}
+          busy={busy}
+          blocked={!!retry}
+          alert={alert}
+          close={() => open(undefined)}
+        />
+      ) : (
+        dialog && (
+          <ResponsiveDialog title={titles[dialog]} busy={busy} onClose={() => open(undefined)}>
+            <div className="growth gro-stack">
+              {alert}
+              <form
+                className="gro-stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  const value = (k: string) => String(data.get(k) ?? '');
+                  const exclusive = data.has('exclusive');
+                  if (dialog === 'add')
+                    save({
+                      type: 'add',
+                      name: value('name'),
+                      amount: +value('amount'),
+                      kind: value('kind') === 'voucher' ? 'voucher' : 'physical',
+                      tier: +value('tier'),
+                      exclusive,
+                    });
+                  if (dialog === 'stock') save({ type: 'stock', id: gift.id, amount: +value('amount'), exclusive });
+
+                  if (dialog === 'confirm')
+                    save({
+                      type: 'exchange',
+                      student: p.id,
+                      id: gift.id,
+                      price: price(gift),
+                      immediate: data.has('immediate'),
+                      name: gift.name,
+                    });
+                  if (confirm && ['undo', 'receive', 'close'].includes(dialog)) save(confirm);
+                }}
+              >
+                {dialog === 'exchange' && (
+                  <>
+                    <strong>
+                      {p.name}
+                      {!project && <>　可用 {p.balance} 分</>}
+                    </strong>
+                    <div className="gro-line gro-tiers">
+                      {caps.map((a, i) => (
+                        <GlassButton
+                          variant={tier === i ? 'primary' : 'secondary'}
+                          type="button"
+                          aria-pressed={tier === i}
+                          key={i}
+                          onClick={() => setTier(tier === i ? -1 : i)}
+                        >
+                          {a} {v.rules.costs[i]} 分
+                        </GlassButton>
                       ))}
                     </div>
-                  </details>
-                  <div className="gro-line">
-                    {[1, 2, 5].map((x) => (
-                      <button type="button" key={x} onClick={() => setAmount(x)}>
-                        +{x}
-                      </button>
-                    ))}
-                    <label>
-                      每人{' '}
-                      <input
-                        type="number"
-                        required
-                        min={1}
-                        value={amount}
-                        onChange={(e) => setAmount(+e.target.value)}
-                      />{' '}
-                      分
-                    </label>
+                    {v.gifts
+                      .filter((g) => price(g) && (tier === -1 || v.rules.offers[g.id] === tier))
+                      .map((g) => (
+                        <div key={g.id} className="gro-line gro-choice">
+                          <Cone tier={v.rules.offers[g.id]} />
+                          <span>
+                            {g.name}　{price(g)} 分
+                          </span>
+                          <GlassButton
+                            variant="primary"
+                            type="button"
+                            disabled={price(g) > p.balance || (g.kind === 'physical' && !g.stock)}
+                            onClick={() => {
+                              setGift(g);
+                              open('confirm');
+                            }}
+                          >
+                            {g.kind === 'physical' && !g.stock
+                              ? '缺货'
+                              : price(g) > p.balance
+                                ? project
+                                  ? '积分不足'
+                                  : '差 ' + (price(g) - p.balance) + ' 分'
+                                : '选择'}
+                          </GlassButton>
+                        </div>
+                      ))}
+                    {!v.gifts.some((g) => price(g) && (tier < 0 || tier === v.rules.offers[g.id])) && (
+                      <p>本档暂无奖品，请在成长设置中关联奖品。</p>
+                    )}
+                  </>
+                )}
+                {dialog === 'confirm' && (
+                  <div className="gro-check">
+                    <div className="gro-line">
+                      <strong>{p.name}</strong>
+                      <strong>{gift.name} × 1</strong>
+                    </div>
+                    <div className="gro-line">
+                      <span>扣除 {price(gift)} 分</span>
+                      {!project && (
+                        <b>
+                          可用 {p.balance} → {p.balance - price(gift)} 分
+                        </b>
+                      )}
+                    </div>
+                    {gift.kind === 'physical' && (
+                      <label>
+                        <input type="checkbox" name="immediate" /> 当场领取
+                      </label>
+                    )}
                   </div>
-                  <input name="reason" required maxLength={120} aria-label="浇灌原因" defaultValue="教师浇灌" />
-                  {!project && ids.length === 1 && ids[0] === p.id && (
-                    <p>
-                      可用 {p.balance} → {p.balance + amount} 分　{stages[stageOf(v.rules, p.total + amount)]}
-                    </p>
-                  )}
-                </>
-              )}
-              {dialog === 'exchange' && (
-                <>
-                  <strong>
-                    {p.name}
-                    {!project && <>　可用 {p.balance} 分</>}
-                  </strong>
-                  <div className="gro-line">
-                    {caps.map((a, i) => (
-                      <button
-                        type="button"
-                        aria-pressed={tier === i}
-                        key={i}
-                        onClick={() => setTier(tier === i ? -1 : i)}
-                      >
-                        {a} {v.rules.costs[i]} 分
-                      </button>
+                )}
+                {dialog === 'undo' && <p>撤销后积分可能为负，后续积分会自动抵扣。已发奖品保留。</p>}
+                {dialog === 'close' && <p>请确认已导入全部抽奖结果。关闭后释放剩余库存和机会，无法再导入新记录。</p>}
+                {dialog === 'receive' &&
+                  confirm?.type === 'receive' &&
+                  v.orders
+                    .filter((o) => confirm.ids.includes(o.id) && !!o.activity === confirm.draw)
+                    .map((o) => (
+                      <p key={o.id}>
+                        {name(o.student)}　{o.name}　{o.kind === 'physical' ? '确认已领取' : '确认已核销'}
+                      </p>
                     ))}
-                  </div>
-                  {v.gifts
-                    .filter((g) => price(g) && (tier === -1 || v.rules.offers[g.id] === tier))
-                    .map((g) => (
-                      <div key={g.id} className="gro-line">
-                        <Cone tier={v.rules.offers[g.id]} />
-                        <span>
-                          {g.name}　{price(g)} 分
-                        </span>
-                        <button
-                          type="button"
-                          disabled={price(g) > p.balance || (g.kind === 'physical' && !g.stock)}
-                          onClick={() => {
-                            setGift(g);
-                            open('confirm');
-                          }}
+                {(dialog === 'add' || dialog === 'stock') && (
+                  <>
+                    {dialog === 'add' ? (
+                      <>
+                        <input name="name" required maxLength={120} placeholder="奖品名称" />
+                        <GrowthSelect
+                          aria-label="奖品类型"
+                          value={giftKind}
+                          onChange={(e) => kind(e.target.value)}
+                          name="kind"
                         >
-                          {g.kind === 'physical' && !g.stock
-                            ? '缺货'
-                            : price(g) > p.balance
-                              ? project
-                                ? '积分不足'
-                                : '差 ' + (price(g) - p.balance) + ' 分'
-                              : '选择'}
-                        </button>
-                      </div>
-                    ))}
-                  {!v.gifts.some((g) => price(g) && (tier < 0 || tier === v.rules.offers[g.id])) && (
-                    <p>本档暂无奖品，请在成长设置中关联奖品。</p>
-                  )}
-                </>
-              )}
-              {dialog === 'confirm' && (
-                <>
-                  <strong>
-                    {p.name}　{gift.name}
-                  </strong>
-                  {project ? (
-                    <p>兑换需要 {price(gift)} 分</p>
-                  ) : (
-                    <p>
-                      可用积分 {p.balance} → {p.balance - price(gift)}　累计 {p.total} 分不变
-                    </p>
-                  )}
-                  {gift.kind === 'physical' && (
+                          <option value="physical">实物</option>
+                          <option value="voucher">奖券</option>
+                        </GrowthSelect>
+                        <GrowthSelect aria-label="兑换档位" name="tier">
+                          {caps.map((cap, i) => (
+                            <option value={i} key={i}>
+                              {cap}松果　{v.rules.costs[i]} 分
+                            </option>
+                          ))}
+                        </GrowthSelect>
+                      </>
+                    ) : (
+                      <strong>{gift.name}</strong>
+                    )}
+                    {(dialog === 'add' ? giftKind === 'physical' : gift.kind === 'physical') && (
+                      <label>
+                        {dialog === 'add' ? '实物入库数量' : '可兑 ' + gift.stock + ' 件，增减数量'}{' '}
+                        <input
+                          type="number"
+                          name="amount"
+                          min={dialog === 'add' ? 0 : -gift.stock}
+                          defaultValue={0}
+                          required
+                        />
+                      </label>
+                    )}
                     <label>
-                      <input type="checkbox" name="immediate" /> 当场领取（未勾选则预留一件）
+                      <input type="checkbox" defaultChecked={dialog === 'stock' && !!gift.scope} name="exclusive" />{' '}
+                      仅限本班使用
                     </label>
-                  )}
-                </>
-              )}
-              {dialog === 'undo' && <p>撤销后积分可能为负，后续积分会自动抵扣。已发奖品保留。</p>}
-              {dialog === 'close' && <p>请确认已导入全部抽奖结果。关闭后释放剩余库存和机会，无法再导入新记录。</p>}
-              {dialog === 'receive' &&
-                confirm?.type === 'receive' &&
-                v.orders
-                  .filter((o) => confirm.ids.includes(o.id) && !!o.activity === confirm.draw)
-                  .map((o) => (
-                    <p key={o.id}>
-                      {name(o.student)}　{o.name}　{o.kind === 'physical' ? '确认已领取' : '确认已核销'}
-                    </p>
-                  ))}
-              {(dialog === 'add' || dialog === 'stock') && (
-                <>
-                  {dialog === 'add' ? (
-                    <>
-                      <input name="name" required maxLength={120} placeholder="奖品名称" />
-                      <GrowthSelect
-                        aria-label="奖品类型"
-                        value={giftKind}
-                        onChange={(e) => kind(e.target.value)}
-                        name="kind"
-                      >
-                        <option value="physical">实物</option>
-                        <option value="voucher">奖券</option>
-                      </GrowthSelect>
-                      <GrowthSelect aria-label="兑换档位" name="tier">
-                        {caps.map((cap, i) => (
-                          <option value={i} key={i}>
-                            {cap}松果　{v.rules.costs[i]} 分
-                          </option>
-                        ))}
-                      </GrowthSelect>
-                    </>
-                  ) : (
-                    <strong>{gift.name}</strong>
-                  )}
-                  {(dialog === 'add' ? giftKind === 'physical' : gift.kind === 'physical') && (
-                    <label>
-                      {dialog === 'add' ? '实物入库数量' : '可兑 ' + gift.stock + ' 件，增减数量'}{' '}
-                      <input
-                        type="number"
-                        name="amount"
-                        min={dialog === 'add' ? 0 : -gift.stock}
-                        defaultValue={0}
-                        required
-                      />
-                    </label>
-                  )}
-                  <label>
-                    <input type="checkbox" defaultChecked={dialog === 'stock' && !!gift.scope} name="exclusive" />{' '}
-                    仅限本班使用
-                  </label>
-                </>
-              )}
-              {dialog !== 'exchange' && (
-                <GlassButton
-                  type="submit"
-                  variant="primary"
-                  disabled={busy || !!retry || (dialog === 'water' && !ids.length)}
-                  className="gro-primary"
-                >
-                  {busy ? '保存中…' : '确认' + (dialog === 'water' ? '浇灌' : dialog === 'confirm' ? '兑换' : '保存')}
-                </GlassButton>
-              )}
-            </form>
-          </div>
-        </ResponsiveDialog>
+                  </>
+                )}
+                {dialog !== 'exchange' && (
+                  <div className="gro-actions">
+                    {dialog === 'confirm' && <GlassButton onClick={() => open(undefined)}>取消</GlassButton>}
+                    <GlassButton type="submit" variant="primary" disabled={busy || !!retry} className="gro-primary">
+                      {busy ? '保存中…' : '确认' + (dialog === 'confirm' ? '兑换' : '保存')}
+                    </GlassButton>
+                  </div>
+                )}
+              </form>
+            </div>
+          </ResponsiveDialog>
+        )
       )}
     </>
   );

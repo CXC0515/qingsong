@@ -245,7 +245,7 @@
   display: block;
   margin: 6px auto;
 }
-.gro-notice,
+
 .gro-error {
   background: var(--gro-wash);
   padding: 10px;
@@ -447,8 +447,7 @@ dialog .growth,
 }
 .gro-float .lg-content,
 .gro-float button,
-.gro-navigation,
-.growth .gro-return {
+.gro-navigation {
   display: flex;
   align-items: center;
 }
@@ -502,11 +501,7 @@ dialog .growth,
 .gro-head .qs-class-picker {
   min-width: 100px;
 }
-.growth .gro-return {
-  gap: 6px;
-  background: transparent !important;
-  border: none !important;
-}
+
 .gro-select {
   position: relative;
   display: inline-grid;
@@ -744,9 +739,7 @@ dialog .growth,
 .growth .qs-button-host .gro-primary {
   width: 100%;
 }
-.cal-replay {
-  height: clamp(430px, 60dvh, 700px);
-}
+
 .cal-track {
   display: flex;
   overflow: auto;
@@ -900,5 +893,160 @@ dialog .growth,
   }
   .gro-toolbar .qs-button-host {
     flex-shrink: 0;
+  }
+}
+.gro-notice {
+  position: fixed;
+  inset-block-start: max(22px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: var(--gro-ink);
+  color: var(--gro-bg);
+  pointer-events: none;
+}
+.gro-quick {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.gro-quick .qs-button-host,
+.gro-quick .qs-button {
+  min-width: 0;
+  width: 100%;
+}
+.gro-quick .qs-button-host .qs-button {
+  min-height: 44px;
+  font-size: 14px;
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+.gro-choice > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.gro-choice .qs-button-host .qs-button {
+  min-width: 80px;
+  min-height: 44px;
+}
+.growth.gro-group,
+.growth.gro-group-footer {
+  padding: 0;
+  width: 100%;
+}
+.gro-people {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(min(108px, 100%), 1fr));
+}
+.growth .gro-people button {
+  min-height: 44px;
+  padding: 6px;
+  border: 0.5px solid var(--gro-line);
+  background: var(--gro-bg);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.growth .gro-people button[aria-pressed='true'] {
+  background: var(--gro-green);
+  color: white;
+}
+.gro-group .gro-line:has(> .qs-button-host) {
+  gap: 4px;
+}
+.gro-group .qs-button-host .qs-button {
+  min-width: 44px;
+  padding-inline: 10px;
+}
+.gro-check {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.gro-check label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-top: 0.5px solid var(--gro-line);
+}
+.gro-future img {
+  opacity: 0.32;
+  filter: grayscale(1);
+}
+.gro-toolbar > .gro-select {
+  order: 0;
+  width: fit-content;
+}
+@media (min-width: 640px) and (max-width: 899px) {
+  .gro-toolbar:has(> .gro-select) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .gro-toolbar:has(> .gro-select) .gro-head {
+    display: contents;
+  }
+  .gro-toolbar:has(> .gro-select) .gro-head > :not(:first-child) {
+    order: 2;
+  }
+}
+.gro-amount .gro-line,
+.gro-tiers {
+  gap: 4px;
+}
+.gro-amount .qs-button-host .qs-button,
+.gro-tiers .qs-button-host .qs-button {
+  padding-inline: 8px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.gro-group-footer .gro-line {
+  row-gap: 6px;
+}
+.gro-group-footer .gro-amount input[type='number'] {
+  width: 82px;
+}
+@media (max-width: 639px) {
+  .gro-toolbar.gro-individual {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .gro-individual .gro-head {
+    display: contents;
+  }
+  .gro-individual .gro-head > :not(:first-child) {
+    order: 2;
+  }
+  .gro-individual .qs-button-host .qs-button {
+    padding-inline: 8px;
+    gap: 3px;
+  }
+  .gro-individual > .gro-select {
+    flex: 1;
+    min-width: 100px;
+  }
+  .gro-group-footer {
+    gap: 6px;
+  }
+  .gro-group-footer .gro-amount {
+    justify-content: center;
+  }
+  .gro-group-footer .gro-amount:has(.gro-line) .gro-line {
+    flex: 1 0 240px;
+    justify-content: center;
+  }
+}
+@media (max-width: 360px) {
+  .gro-individual .qs-button:not([aria-label]) svg {
+    display: none;
+  }
+  .gro-tiers .qs-button-host .qs-button {
+    padding-inline: 5px;
+    font-size: 12px;
   }
 }

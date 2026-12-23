@@ -16,6 +16,7 @@ const ascending = (count: number) =>
     .length(count)
     .refine((a) => a.every((v, i) => !i || a[i - 1] < v));
 const rulesSchema = z.object({
+  quick: z.array(integer.positive().max(999)).length(2).optional(),
   scores: z.record(idSchema, integer),
   offers: z.record(idSchema, z.number().int().min(0).max(2)),
   levels: ascending(7).refine((a) => a[0] === 0),
@@ -27,6 +28,13 @@ const command = z.discriminatedUnion('type', [
     ids: z.array(idSchema).min(1).max(500),
     amount: integer.positive(),
     reason: nameSchema,
+  }),
+  z.object({
+    type: z.literal('grant'),
+    ids: z.array(idSchema).min(1).max(500),
+    id: idSchema,
+    amount: integer.positive().max(20),
+    reason: z.string().trim().max(120),
   }),
   z.object({ type: z.literal('undo'), id: idSchema }),
   z.object({ type: z.literal('settings'), rules: rulesSchema }),
@@ -100,10 +108,14 @@ function receipts(s: Season): Receipt[] {
     .all(owner(), s.classId) as Receipt[];
   const wins = db
     .prepare(
-      `SELECT r.round_id id,EXISTS(SELECT 1 FROM expired_rewards WHERE id=r.round_id) expired,r.student_id student,a.id activity,r.admitted_at created,
+      `SELECT r.round_id id,EXISTS(SELECT 1 FROM expired_rewards WHERE id=r.round_id) expired,r.student_id student,a.id activity,
+    coalesce(json_extract(t.snapshot_json,'$.drawnAt'),r.admitted_at) created,
     json_extract(t.snapshot_json,'$.prize.id') prize,json_extract(t.snapshot_json,'$.prize.name') name,
     json_extract(t.snapshot_json,'$.prize.kind') kind,0 price,NULL held,'' season,
-    CASE WHEN r.state='redeemed' THEN r.admitted_at END used,
+    CASE WHEN r.state='redeemed' THEN (
+      SELECT e.occurred_at FROM classroom_reward_events e WHERE e.reward_id=r.round_id AND e.action='redeem'
+      ORDER BY e.rowid DESC LIMIT 1
+    ) END used,
     (SELECT e.id FROM classroom_reward_events e WHERE e.reward_id=r.round_id ORDER BY e.rowid DESC LIMIT 1) last
     FROM classroom_rewards r JOIN classroom_reward_rounds t ON r.round_id=t.id
     JOIN classroom_reward_activities a ON t.activity_id=a.id
@@ -270,6 +282,21 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
           if (item.kind === 'physical' && c.amount) adjust(item.id, c.amount, '教师调整');
           break;
         }
+        case 'grant': {
+          const item = gifts(classId).find((g) => g.id === c.id);
+          ensure(item, '奖品已变化，未发放，请刷新库存');
+          const ids = [...new Set(c.ids)];
+          ids.forEach(pupil);
+          if (item.kind === 'physical') adjust(item.id, -ids.length * c.amount, '教师发放 ' + operationId);
+          const insert = db.prepare(
+            'INSERT INTO growth_orders(id,season,student,prize,name,kind,price,created,grantReason) VALUES(?,?,?,?,?,?,0,?,?)',
+          );
+          const date = now();
+          for (const id of ids)
+            for (let i = 0; i < c.amount; i++)
+              insert.run(randomUUID(), s.id, id, item.id, item.name, item.kind, date, c.reason);
+          break;
+        }
         case 'exchange': {
           pupil(c.student);
           const gift = gifts(classId).find((g) => g.id === c.id);
@@ -280,7 +307,9 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
           ensure(account?.balance >= c.price, '可用积分不足');
           if (gift.kind === 'physical') adjust(c.id, -1, '积分兑换 ' + operationId);
           post(s.id, c.student, 'exchange', operationId, '兑换' + gift.name, -c.price);
-          db.prepare('INSERT INTO growth_orders VALUES(?,?,?,?,?,?,?,?,?,NULL)').run(
+          db.prepare(
+            'INSERT INTO growth_orders(id,season,student,prize,name,kind,price,created,used) VALUES(?,?,?,?,?,?,?,?,?)',
+          ).run(
             randomUUID(),
             s.id,
             c.student,

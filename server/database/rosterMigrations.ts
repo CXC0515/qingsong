@@ -492,7 +492,10 @@ migrations.push({version:22,sql:`
 `});
 
 import { calendarMigration } from './calendarMigration';
-migrations.push(growthMigration,calendarMigration);
+migrations.push(growthMigration,calendarMigration, {
+  version: 25,
+  sql: 'ALTER TABLE growth_orders ADD COLUMN grantReason TEXT;',
+});
 export const runRosterMigrations = (database: Database.Database) => {
   const currentVersion = database.pragma('user_version', { simple: true }) as number;
   const pending = migrations.filter(migration => migration.version > currentVersion);

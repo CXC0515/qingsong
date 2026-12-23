@@ -43,6 +43,25 @@ export function Settings({ v, save }: { v: GrowthView; save: (c: Command) => voi
           </label>
         ))}
       </div>
+      <strong>快捷浇灌</strong>
+      <div className="gro-line">
+        {(rules.quick ?? [5, 10]).map((n, i) => (
+          <label key={i}>
+            自定义 {i + 1}{' '}
+            <input
+              type="number"
+              required
+              min={1}
+              max={999}
+              value={n || ''}
+              onChange={(e) =>
+                set({ ...rules, quick: (rules.quick ?? [5, 10]).map((x, j) => (i === j ? +e.target.value : x)) })
+              }
+            />{' '}
+            分
+          </label>
+        ))}
+      </div>
       <strong>单次积分</strong>
       <small>0 分表示不奖励。学业项目仅按首次达标计分，补测不计分。默写全对请使用单独的检查项目。</small>
       <div className="gro-columns">

@@ -39,7 +39,7 @@ export function Personal({
   view: GrowthView;
   p: Pupil;
   exchange: (i: number) => void;
-  water: () => void;
+  water: (amount: number) => void;
   readonly: boolean;
   privateView?: boolean;
 }) {
@@ -117,12 +117,20 @@ export function Personal({
           </>
         )}
         {!readonly && (
-          <div className="gro-actions">
-            <GlassButton variant="primary" onClick={water}>
-              浇灌
-            </GlassButton>
-            <GlassButton onClick={() => exchange(-1)}>兑换奖励</GlassButton>
-          </div>
+          <>
+            <div className="gro-quick" role="group" aria-label="浇灌">
+              {[1, 2, 3, ...(rules.quick ?? [5, 10])].map((n, i) => (
+                <GlassButton key={i} aria-label={'浇灌 ' + n + ' 分'} onClick={() => water(n)}>
+                  +{n}
+                </GlassButton>
+              ))}
+            </div>
+            <div className="gro-actions">
+              <GlassButton variant="primary" onClick={() => exchange(-1)}>
+                兑换奖励
+              </GlassButton>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -298,10 +306,12 @@ export function Forest({
                 批量浇灌
               </button>
             )}
-            <button onClick={present}>
-              <Monitor size={17} />
-              投屏
-            </button>
+            {present && (
+              <button onClick={present}>
+                <Monitor size={17} />
+                投屏
+              </button>
+            )}
           </MeadowToolbar>
         )}
       </div>

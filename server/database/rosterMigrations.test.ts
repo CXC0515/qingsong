@@ -47,7 +47,7 @@ test('migration 11 removes the obsolete class teacher column without losing clas
   assert.deepEqual(database.prepare('SELECT id, name, head_teacher FROM classes').get(), {
     id: 'class-1', name: '七年级 1 班', head_teacher: '李老师'
   });
-  assert.equal(database.pragma('user_version', { simple: true }), 24);
+  assert.equal(database.pragma('user_version', { simple: true }), 25);
   database.close();
 });
 
@@ -57,7 +57,7 @@ test('migration 12 adds classroom task tables without changing roster and reopen
  runRosterMigrations(database);
  assert.equal((database.prepare('SELECT COUNT(*) AS count FROM classes').get() as {count:number}).count,1);
  for(const name of ['classroom_tasks','classroom_task_participants','classroom_task_operations','classroom_task_events']) assert.equal((database.prepare('SELECT COUNT(*) AS count FROM '+name).get() as {count:number}).count,0);
- assert.equal(database.pragma('user_version',{simple:true}), 24);assert.deepEqual(database.pragma('foreign_key_check'),[]);database.close();
+ assert.equal(database.pragma('user_version',{simple:true}), 25);assert.deepEqual(database.pragma('foreign_key_check'),[]);database.close();
 });
 
 
@@ -69,7 +69,7 @@ test('migration 15 upgrades v14 without rewriting existing projects, rounds or e
  const tables=['classes','students','classroom_record_projects','classroom_tasks','classroom_quick_rounds','classroom_behavior_events'];
  const before=tables.map(table=>db.prepare('SELECT * FROM '+table).all());runRosterMigrations(db);runRosterMigrations(db);
  assert.deepEqual(tables.map(table=>db.prepare('SELECT * FROM '+table).all()),before);
- assert.equal(db.pragma('user_version',{simple:true}), 24);assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');db.close();
+ assert.equal(db.pragma('user_version',{simple:true}), 25);assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');db.close();
 });
 
 test('v17 retains v16 roster and seats while extending the podium range',()=>{
@@ -95,7 +95,7 @@ test('v22 adds reward tables and preserves the v21 roster', () => {
   runRosterMigrations(db);
   runRosterMigrations(db);
   assert.deepEqual(db.prepare('SELECT * FROM classes').get(), before);
-  assert.equal(db.pragma('user_version', { simple: true }), 24);
+  assert.equal(db.pragma('user_version', { simple: true }), 25);
   assert.deepEqual(db.prepare('SELECT * FROM classroom_rewards').all(), []);
   assert.deepEqual(db.pragma('foreign_key_check'), []);
   db.close();

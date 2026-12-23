@@ -135,7 +135,7 @@ export function settleResources(a: Activity, r: Round) {
         `UPDATE growth_orders SET used=?,held=NULL WHERE id=(
       SELECT id FROM growth_orders WHERE held=? AND student=? AND used IS NULL LIMIT 1)`,
       )
-      .run(now(), offline ? 'kit:' + a.id : 'round:' + r.id, r.studentId);
+      .run(r.drawnAt, offline ? 'kit:' + a.id : 'round:' + r.id, r.studentId);
     ensure(u.changes, '没有预留的抽奖机会，请核对本场次数');
   }
   if (offline && r.prize.kind === 'physical') {

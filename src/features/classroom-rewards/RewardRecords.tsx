@@ -47,7 +47,8 @@ export function RewardRecords({ records, onUpdate, onActivity }: {
         setError(''); setNote(''); setAction(record.state === 'redeemed' ? 'undo' : 'redeem'); setTarget(record);
       }}>
       <span className="min-w-0 break-words"><strong className="block">{record.prize.name}</strong>
-        {record.studentName}　{record.activityName}<span className="block text-xs">{time(record.drawnAt)}</span>
+        {record.studentName}　{record.activityName}<span className="block text-xs">中奖 {time(record.drawnAt)}</span>
+        {record.state==='redeemed' && record.events.slice(-1).map(event=><span key={event.id} className="block text-xs">{record.prize.kind==='physical'?'领取':'核销'} {time(event.at)}</span>)}
       </span>
       <span className="shrink-0 text-xs font-semibold">{record.expired?'已失效':stateLabel[record.state]}</span>
     </button>)}

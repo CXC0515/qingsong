@@ -218,6 +218,7 @@ export default function App() {
       setSelectedStudentId(students.find(s=>s.classId===id)?.id??'');
       setSeatFocus(undefined);
       if(rewardTool?.growth)setRewardTool({growth:true});
+      else if(rewardTool?.pupil)setRewardTool({});
     }
     setSelectedClassId(id);
   };
@@ -809,11 +810,11 @@ export default function App() {
           {activePage === 'classroom-rewards' && (rewardTool?.growth
             ? <Growth key={selectedClassId} classes={classes} initialClassId={selectedClassId} student={rewardTool.pupil} detail={rewardTool.detail} fromSeats={rewardTool.from==='classroom'}
                 seats={(classId,pupil)=>{if(setActivePage('classroom')){setSelectedClassId(classId);setSeatFocus({classId,pupil});setRewardTool(null)}}}
-                draw={id=>{setSelectedClassId(id);setRewardTool({})}}
+                draw={(id,pupil)=>{setSelectedClassId(id);setRewardTool({pupil})}}
                 back={()=>{if(rewardTool.from)setActivePage(rewardTool.from);setRewardTool(null)}}/>
             : rewardTool
-            ? <ClassroomRewards key={rewardTool.activityId ?? 'new-draw'} classes={classes} students={students}
-              initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardTool.activityId}
+            ? <ClassroomRewards key={rewardTool.activityId ?? ('new-draw-'+selectedClassId)} classes={classes} students={students}
+              initialClassId={selectedClass?.status === 'active' ? selectedClass.id : ''} initialActivityId={rewardTool.activityId} initialPupil={rewardTool.pupil}
               onBackToToolbox={() => { setRewardTool(null); setNamePickerOpen(false); }} />
             : namePickerOpen
             ? <ClassroomNamePicker classes={classes} students={students} initialClassId={selectedClassId}

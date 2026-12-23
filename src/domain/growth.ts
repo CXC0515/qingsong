@@ -2,6 +2,7 @@ import type { ClassroomLayout } from './types';
 export const stages = ['松种', '松芽', '松苗', '幼松', '小松树', '青松', '苍松'];
 export const caps = ['普通', '银', '金'];
 export type GrowthRules = {
+  quick?: number[];
   levels: number[];
   costs: number[];
   scores: Record<string, number>;
@@ -16,6 +17,7 @@ export const defaults: GrowthRules = {
 export type Pupil = { id: string; name: string; number: string; balance: number; total: number; tickets: number };
 export type Gift = { id: string; name: string; kind: 'physical' | 'voucher' | 'ticket'; scope: string; stock: number };
 export type Receipt = {
+  grantReason?: string | null;
   expired?: boolean;
   id: string;
   student: string;

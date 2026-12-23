@@ -1,83 +1,24 @@
 import { frames } from '../../domain/growthFrames';
 import { useState, useEffect, useMemo } from 'react';
 import ResponsiveDialog from '../../components/ResponsiveDialog';
-import { GlassButton } from '../../components/glass/Glass';
+
 import { type GrowthView, stageOf, stages } from '../../domain/growth';
 import { Forest, Pine } from './Trees';
 import { readGrowth } from '../../services/growthApi';
 import { GrowthSelect } from './Controls';
 
 const day = (time: string) => new Date(Date.parse(time) + 28800000).toISOString().slice(0, 10);
-export function Replay({ v }: { v: GrowthView }) {
-  const items = useMemo(() => frames(v), [v]);
-  const [index, seek] = useState(Math.max(0, items.length - 1)),
-    [playing, play] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    if (index >= items.length - 1) {
-      play(false);
-      return;
-    }
-    const t = setTimeout(() => seek(index + 1), 500);
-    return () => clearTimeout(t);
-  }, [index, playing, items.length]);
-  const f = items[index];
-  return (
-    <div className="gro-stack">
-      {f ? (
-        <div className="gro-line">
-          <GlassButton
-            onClick={() => {
-              if (index === items.length - 1) seek(0);
-              play(!playing);
-            }}
-            disabled={items.length < 2}
-          >
-            {playing ? '暂停' : '播放'}
-          </GlassButton>
-          <input
-            type="range"
-            aria-label="成长进度"
-            className="min-w-0 flex-1"
-            min={0}
-            max={items.length - 1}
-            value={index}
-            onChange={(e) => {
-              play(false);
-              seek(+e.target.value);
-            }}
-          />
-          <input
-            aria-label="回放日期"
-            type="date"
-            value={day(f.date)}
-            min={day(items[0].date)}
-            max={day(v.closed ?? new Date().toISOString())}
-            onChange={(e) => {
-              play(false);
-              let i = items.length - 1;
-              while (i > 0 && day(items[i].date) > e.target.value) i--;
-              seek(i);
-            }}
-          />
-          <small>
-            {index + 1} / {items.length}　{f.label}
-          </small>
-        </div>
-      ) : (
-        <small>此学期仅保留期末快照。</small>
-      )}
-      <div className="cal-replay">
-        <Forest view={f ? { ...v, students: f.students, rules: f.rules } : v} project selected="" pick={() => {}} />
-      </div>
-    </div>
-  );
-}
 export function Timeline({ v, id, overview = false }: { v: GrowthView; id: string; overview?: boolean }) {
   const [previous, view] = useState<{ season: string; cls: string }>();
   const rows = overview ? v.trees?.filter((t) => t.student === id && t.season !== v.season) : [];
   const points = useMemo(() => frames(v, id), [v, id]);
-  let last = -1;
+  const reached: string[] = [];
+  for (const frame of points) {
+    const pupil = frame.students[0];
+    if (!pupil) continue;
+    const stage = stageOf(frame.rules, pupil.total);
+    for (let i = 0; i <= stage; i++) reached[i] ??= day(frame.date);
+  }
   return (
     <section className="gro-box gro-pad gro-stack">
       {!!rows?.length && (
@@ -103,23 +44,16 @@ export function Timeline({ v, id, overview = false }: { v: GrowthView; id: strin
       )}
       <strong>成长时间轴</strong>
       <div className="cal-track">
-        {points.map((frame, i) => {
-          const p = frame.students.find((s) => s.id === id);
-          if (!p) return null;
-          const stage = stageOf(frame.rules, p.total);
-          if (stage === last) return null;
-          last = stage;
-          return (
-            <div key={i} title={frame.label}>
+        {!!points.length &&
+          stages.map((label, i) => (
+            <div key={label} className={reached[i] ? '' : 'gro-future'}>
               <div className="relative h-20">
-                <Pine stage={stage} />
+                <Pine stage={i} />
               </div>
-              {stages[stage]}
-              <small>{day(frame.date)}</small>
-              <small>{frame.label}</small>
+              {label}
+              <small>{reached[i] ?? '未达成'}</small>
             </div>
-          );
-        })}
+          ))}
         {!points.length && <small>暂无完整阶段记录</small>}
       </div>
     </section>
@@ -148,7 +82,7 @@ export function ArchivedForest({ cls, season, pupil }: { cls: string; season: st
       <strong>
         {v.className}　{v.name}
       </strong>
-      {!pupil && <Replay v={v} />}
+      {!pupil && <Forest view={v} selected={id} pick={select} project={false} />}
       <GrowthSelect aria-label="查看个人历史" value={id} onChange={(e) => select(e.target.value)}>
         <option value="">查看个人成长</option>
         {v.students.map((p) => (
