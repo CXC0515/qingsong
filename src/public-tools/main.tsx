@@ -36,7 +36,14 @@ function Home() {
   const [teacher, enter] = useState(activation);
   const matches = matchTools(q);
   useEffect(() => {
-    if (path !== '/' || activation || params.has('demo')) return;
+    if (path === '/') {
+      const message = sessionStorage.getItem('tools-notice');
+      if (message) {
+        notify(message);
+        sessionStorage.removeItem('tools-notice');
+      }
+    }
+    if (path !== '/' || activation || params.has('demo') || !sessionStorage.getItem('workspace')) return;
     const abort = new AbortController();
     fetch('/api/devices/status', { cache: 'no-store', signal: abort.signal })
       .then((r) => (r.ok ? r.json() : null))

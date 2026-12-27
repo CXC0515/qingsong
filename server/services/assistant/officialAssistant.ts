@@ -1,3 +1,5 @@
+import {authFor} from '../../auth/auth';
+import {isTools,sessionAllowed,siteOrigin} from '../../auth/sites';
 import {recordHarnessEvent} from './harnessTrace';
 import {harnessLibrary} from './dshPromptConfig';
 import {registerPreparationReferences,sessionPreparationReferences,listPreparationReferenceCandidates,createPreparationReference,preparationReferenceStatus,updatePreparationReference,previewPreparationReference} from "./preparationReferences";
@@ -18,7 +20,6 @@ import path from 'node:path';
 import { mkdir, readFile } from 'node:fs/promises';
 import type { Request, Response } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { auth } from '../../auth/auth';
 import { getAuthDatabase } from '../../database/authDatabase';
 import { runtimeConfig } from '../../config/runtimeConfig';
 import { getModelConfig } from '../../config/modelConfig';
@@ -76,8 +77,8 @@ async function nativeWorkspaceCall(runtime: {port: number}, cookie: string, meth
   });
 }
 async function checkIdentity(headers: IncomingMessage['headers'], context: WorkspaceContext) {
-  const session = await auth.api.getSession({headers: fromNodeHeaders(headers)});
-  if (session?.user.id !== context.userId) throw Error('AUTH_EXPIRED');
+  const session = await authFor(headers).api.getSession({headers: fromNodeHeaders(headers)});
+  if (session?.user.id !== context.userId || !sessionAllowed(headers,session)) throw Error('AUTH_EXPIRED');
   const member = getAuthDatabase().prepare("SELECT workspace_id FROM app_workspace_members WHERE user_id=? AND status='active'").get(context.userId) as {workspace_id: string} | undefined;
   if (member?.workspace_id !== context.workspaceId) throw Error('ACCESS_DENIED');
 }
@@ -417,7 +418,7 @@ function allowedPath(pathname: string, req: Request) {
 export async function officialAssistantProxy(req: Request, res: Response) {
   const requestStarted = performance.now();
   res.setHeader('Cache-Control', 'no-store');
-  if ((req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin()) || req.headers['sec-fetch-site'] === 'cross-site') { res.status(403).json({message: '请求来源不符，教学数据未修改，请从青松工作台重新打开助手。'}); return; }
+  if ((req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== siteOrigin(req.headers)) || req.headers['sec-fetch-site'] === 'cross-site') { res.status(403).json({message: '请求来源不符，教学数据未修改，请从青松工作台重新打开助手。'}); return; }
   const raw = req.originalUrl.slice(officialPrefix.length) || '/';
   let target: URL;
   try { target = new URL(raw, origin()); if (target.origin !== origin() || target.pathname.includes('%')) throw Error(); }
@@ -568,7 +569,9 @@ export async function officialAssistantProxy(req: Request, res: Response) {
     res.once('close',()=>{if(!reported){reported=true;report(res.writableFinished?'complete':'closed');}});
     const body = req.method === 'POST' ? JSON.stringify(req.body) : undefined;
     const headers: Record<string, string> = {host: new URL(runtimeConfig.appUrl).host, cookie: instance.cookie};
-    for (const name of ['content-type', 'accept', 'origin']) if (typeof req.headers[name] === 'string') headers[name] = req.headers[name];
+    for (const name of ['content-type', 'accept']) if (typeof req.headers[name] === 'string') headers[name] = req.headers[name];
+    // Incoming origin was verified above. The local DSH process serves one canonical origin.
+    if (req.headers.origin) headers.origin = origin();
     if (body) headers['content-length'] = String(Buffer.byteLength(body));
     const upstream = httpRequest({hostname: '127.0.0.1', port: instance.runtime.port, path: target.pathname + target.search, method: req.method, headers}, incoming => {
       res.status(incoming.statusCode ?? 502);
@@ -637,15 +640,16 @@ export async function officialAssistantProxy(req: Request, res: Response) {
 export async function officialAssistantUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const started=performance.now();
   try {
-    if (req.url !== officialPrefix + '/api/remote.mux' || req.headers.origin !== origin()) throw Error('ORIGIN');
-    const session = await auth.api.getSession({headers: fromNodeHeaders(req.headers)});
+    if (req.url !== officialPrefix + '/api/remote.mux' || req.headers.origin !== siteOrigin(req.headers)) throw Error('ORIGIN');
+    const session = await authFor(req.headers).api.getSession({headers: fromNodeHeaders(req.headers)});
     const member = session ? getAuthDatabase().prepare("SELECT workspace_id,role FROM app_workspace_members WHERE user_id=? AND status='active'").get(session.user.id) as {workspace_id: string; role: 'owner' | 'teacher'} | undefined : undefined;
-    if (!session || !member) throw Error('AUTH');
-    const context = createWorkspaceContext(session.user.id, member.workspace_id, member.role);
+    if (!session || !member || !sessionAllowed(req.headers,session)) throw Error('AUTH');
+    const context = createWorkspaceContext(session.user.id, member.workspace_id, isTools(req.headers)?'teacher':member.role);
     const authorize = () => checkIdentity(req.headers, context);
     const instance = await ensureInstance(context, authorize, createHash('sha256').update(req.headers.cookie ?? '').digest('hex'));
     let relay: {close: () => void} | undefined;
     let closed = false;
+    req.headers.origin = origin();
     relay = await relayOfficialSocket(req, socket, head, {port: instance.runtime.port, cookie: instance.cookie, host: new URL(runtimeConfig.appUrl).host, authorize, onClose: () => { closed = true; if (relay) instance.sockets.delete(relay); }});
     logEvent('info','assistant_official_socket',{outcome:'connected',durationMs:Math.round(performance.now()-started)});
     if (instance.closing) relay.close();

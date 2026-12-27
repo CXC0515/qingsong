@@ -1,3 +1,4 @@
+import {devices,deviceAdmin,siteGuard} from './routes/devices';
 import growthRouter from './routes/growth';
 import preparationRouter from './routes/preparation';
 import preparationDocumentsRouter from './routes/preparationDocuments';
@@ -15,7 +16,7 @@ import path from 'node:path';
 import express, { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { toNodeHandler } from 'better-auth/node';
-import { auth } from './auth/auth';
+import { authFor } from './auth/auth';
 import { getModelConfig, isModelConfigured } from './config/modelConfig';
 import { getDocumentParserConfig, isPaddleCloudConfigured, isDocxConverterReady } from './config/documentParserConfig';
 import { RuntimeConfig, runtimeConfig } from './config/runtimeConfig';
@@ -73,6 +74,8 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   app.disable('x-powered-by');
   if (config.production) app.set('trust proxy', 1);
   app.use(securityHeaders);
+  app.use(siteGuard);
+  app.use('/api/devices',devices);
 
   app.use((request, response, next) => {
     const requestId = request.header('x-request-id')?.slice(0, 128) || randomUUID();
@@ -115,7 +118,7 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
     if (normalizedPath === '/sign-up/email') return response.status(404).json({ code: 'API_NOT_FOUND' });
     next();
   });
-  app.all('/api/auth/*splat', toNodeHandler(auth));
+  app.all('/api/auth/*splat', (req,res)=>toNodeHandler(authFor(req.headers))(req,res));
 
   // Larger payloads are limited to the authenticated routes that consume them.
   const ordinaryJson = express.json({ limit: '1mb' });
@@ -143,6 +146,7 @@ export const createApp = (config: RuntimeConfig = runtimeConfig) => {
   app.use('/api', personalContextRouter);
   app.use('/api', preparationRouter);
   app.use('/api', preparationDocumentsRouter);
+  app.use('/api/admin/devices',deviceAdmin);
   app.use('/api', accountRouter);
 
   app.use('/api', rosterRouter);

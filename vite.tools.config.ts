@@ -21,7 +21,11 @@ export default defineConfig({
       },
       enforce: 'pre',
       load(id) {
-        if (id.endsWith('/src/index.css')) return readFileSync(id, 'utf8').split('\n').slice(1).join('\n');
+        if (id.endsWith('/src/index.css'))
+          return readFileSync(id, 'utf8').replace(
+            /^@import url\('https:\/\/fonts\.googleapis\.com\/[^']+'\);/m,
+            '',
+          );
       },
     },
   ],
