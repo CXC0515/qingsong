@@ -12,6 +12,7 @@
     "server": "node node_modules/tsx/dist/cli.mjs server/index.ts",
     "start": "NODE_ENV=production node --import tsx server/index.ts",
     "build": "vite build",
+    "build:tools": "vite build --config vite.tools.config.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

@@ -64,6 +64,9 @@ export const consumeInvitation = (invitation: InvitationRow, userId: string, reg
     getAuthDatabase().prepare(`
       INSERT INTO app_teacher_profiles (user_id, profile_json, updated_at) VALUES (?, ?, ?)
     `).run(userId, JSON.stringify({ nickname: profileName, realName: profileName }), now);
+    if (process.env.TOOLS_ORIGIN && invitation.role === 'teacher') {
+      getAuthDatabase().prepare('INSERT INTO app_tools_only(user_id) VALUES (?)').run(userId);
+    }
     const result = getAuthDatabase().prepare(`
       UPDATE app_invitations SET status = 'consumed', consumed_by_user_id = ?, consumed_at = ?
       WHERE id = ? AND status = 'pending'

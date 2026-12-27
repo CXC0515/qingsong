@@ -59,3 +59,21 @@ export const getAuthDatabase = () => database;
 export const closeAuthDatabase = () => {
   if (database.open) database.close();
 };
+
+// Additive, isolated from classroom schemas. Old releases can ignore these tables.
+if(process.env.TOOLS_ORIGIN) database.exec(`
+  CREATE TABLE IF NOT EXISTS app_device_requests (
+    id TEXT PRIMARY KEY, proof TEXT UNIQUE NOT NULL, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,
+    name TEXT, idle INTEGER, approved_by TEXT, rejected INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS app_devices (
+    id TEXT PRIMARY KEY, credential TEXT UNIQUE NOT NULL, name TEXT NOT NULL, idle INTEGER NOT NULL,
+    approved_by TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL,
+    revoked INTEGER, revoked_by TEXT, permit TEXT, until INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS app_device_sessions (
+    session_id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES app_devices(id), active INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS device_usage ON app_device_sessions(device,active);
+  CREATE TABLE IF NOT EXISTS app_tools_only (user_id TEXT PRIMARY KEY);
+`);

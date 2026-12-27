@@ -27,18 +27,18 @@ export const useAuth = () => {
 
 const readCode = async (response: Response) => (await response.json().catch(() => ({})) as { code?: string }).code;
 
-export default function AuthGate({ children }: { children: ReactNode }) {
+export default function AuthGate({ children,internal=false,activation=false }: { children: ReactNode;internal?:boolean;activation?:boolean }) {
   if (isDemoRoute()) return <Suspense fallback={<div role="status" className="grid min-h-dvh place-items-center">正在载入访客体验…</div>}><VisitorSession>{value => <AuthContext.Provider value={value}>{children}</AuthContext.Provider>}</VisitorSession></Suspense>;
-  return <TeacherAuthGate>{children}</TeacherAuthGate>;
+  return <TeacherAuthGate internal={internal} activation={activation}>{children}</TeacherAuthGate>;
 }
 
-function TeacherAuthGate({ children }: { children: ReactNode }) {
+function TeacherAuthGate({ children,internal=false,activation=false }: { children: ReactNode;internal?:boolean;activation?:boolean }) {
   const [account, setAccount] = useState<AccountState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const params = new URLSearchParams(window.location.search);
-  const registrationToken = params.get('token') ?? '';
+  const registrationToken = !internal || activation ? params.get('token') ?? '' : '';
   const isPasswordReset = window.location.pathname === '/reset-password';
   const resetToken = isPasswordReset ? registrationToken : '';
   const invitedEmail = params.get('email') ?? '';
@@ -53,6 +53,7 @@ function TeacherAuthGate({ children }: { children: ReactNode }) {
     setAccount(await response.json() as AccountState);
   };
   useEffect(() => {
+    if(activation){setLoading(false);return}
     refreshAccount().catch(() => setAccount(null)).finally(() => setLoading(false));
   }, []);
 
@@ -67,6 +68,7 @@ function TeacherAuthGate({ children }: { children: ReactNode }) {
         if (result.error) throw new Error('RESET_FAILED');
         window.history.replaceState({}, '', '/');
         setPassword('');
+        if(internal){sessionStorage.setItem('tools-notice','操作成功，请从工具箱重新进入');location.replace('/');return}
         setError('密码已更新，请使用新密码登录');
         return;
       }
@@ -79,6 +81,7 @@ function TeacherAuthGate({ children }: { children: ReactNode }) {
         window.history.replaceState({}, '', '/');
         setName('');
         setPassword('');
+        if(internal){sessionStorage.setItem('tools-notice','操作成功，请从工具箱重新进入');location.replace('/');return}
         setNotice('注册成功，请使用新账户登录');
         return;
       }
@@ -88,16 +91,21 @@ function TeacherAuthGate({ children }: { children: ReactNode }) {
         return;
       }
       const result = await authClient.signIn.email({ email, password });
+      if (internal && result.error?.status===403) {setError('入口已过期，请返回工具箱重新进入');return}
       if (result.error) throw new Error('SIGN_IN_FAILED');
       window.history.replaceState({}, '', '/');
       await refreshAccount();
     } catch (cause) {
+      if(cause instanceof Error && cause.message==='AUTHENTICATION_REQUIRED'){setError('当前账号没有此站点的访问权限');return}
       const code = cause instanceof Error ? cause.message : 'SIGN_IN_FAILED';
       setError(code === 'INVALID_OR_EXPIRED_INVITATION' ? '邀请链接无效或已过期' : isPasswordReset ? '重置链接无效或已过期' : registrationToken ? '注册失败，请检查邀请邮箱和密码要求' : '邮箱或密码不正确');
     } finally { setSubmitting(false); }
   };
 
-  const value = useMemo<AuthState | null>(() => account ? ({ ...account, refreshAccount, signOut: async () => { await authClient.signOut({}); setAccount(null); } }) : null, [account]);
+  const value = useMemo<AuthState | null>(() => account ? ({ ...account, refreshAccount, signOut: async () => { await authClient.signOut({}); setAccount(null); if(internal){
+    if(typeof BroadcastChannel!=='undefined'){const logout=new BroadcastChannel('tools-auth');logout.postMessage('logout');logout.close()}
+    sessionStorage.removeItem('workspace');location.replace('/');
+  } } }) : null, [account]);
   if (loading) return <div className="min-h-dvh grid place-items-center bg-slate-50"><LoaderCircle className="h-7 w-7 animate-spin text-emerald-700" aria-label="正在载入" /></div>;
   if (value) return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 
@@ -114,7 +122,8 @@ function TeacherAuthGate({ children }: { children: ReactNode }) {
           {notice && <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
           <button disabled={submitting} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 font-bold text-white hover:bg-emerald-800 disabled:opacity-60">{submitting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : registrationToken && !isPasswordReset ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}{isPasswordReset ? '保存新密码' : registrationToken ? '创建独立工作区' : '登录'}</button>
         </form>
-        {!registrationToken && !isPasswordReset && <p className="mt-5 text-center text-xs text-slate-400">目前仅接受管理员邀请注册</p>}
+        {internal && <a className="mt-4 block text-center text-sm" href="/">返回工具箱</a>}
+        {!internal && !registrationToken && !isPasswordReset && <p className="mt-5 text-center text-xs text-slate-400">目前仅接受管理员邀请注册</p>}
       </section>
     </main>
   );

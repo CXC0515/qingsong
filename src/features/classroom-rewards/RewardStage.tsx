@@ -57,9 +57,10 @@ const animationDuration = { wheel: wheelAnimationDuration, gashapon: 2190, slot:
 const fullTurn = 360;
 const wrapRotation = (angle: number) => (angle % fullTurn + fullTurn) % fullTurn;
 
-export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish, onEnd, offlineControls }: {
+export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onFinish, onEnd, offlineControls, publicOptions }: {
   activity: Activity; pool: Pool; rounds: Round[]; pending: Pending | null; busy: boolean;
   onDraw: () => void; onFinish: (cancel: boolean) => void; onEnd?: () => void;
+  publicOptions?: ReactNode;
   offlineControls?: { roster: ReactNode; pool: ReactNode; records: ReactNode };
 }) {
   const [revealed, setRevealed] = useState(pending?.id);
@@ -136,14 +137,14 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
 
   return <div className="qr-stage">
     <section className={'qr-showcase qr-showcase-' + activity.game} aria-label="开奖">
-      <p className="qr-stage-context">{student ? '轮到 ' + student.name : '轮次已完成'}</p>
-      <h3 className="qr-stage-title">{stageTitle[activity.game]}</h3>
+      {!publicOptions && <p className="qr-stage-context">{student ? '轮到 ' + student.name : '轮次已完成'}</p>}
+      <h3 className="qr-stage-title">{publicOptions ? activity.name : stageTitle[activity.game]}</h3>
       {activity.game === 'wheel' && <Wheel entries={entries} rotation={rotation} spinning={spinning} />}
       {activity.game === 'gashapon' && <Gashapon result={pending} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
       {activity.game === 'slot' && <SlotMachine symbol={publicResult?.slotSymbol} hasResult={Boolean(publicResult)} spinning={spinning} onDraw={canDraw ? onDraw : undefined} />}
       <p className={'qr-result' + (spinning ? ' qr-result-visually-hidden' : '')} aria-live="polite">
         {spinning ? '开奖中…' : pending ? activity.game !== 'gashapon' && pending.prize.name
-          : student && !entries.length ? '可抽奖品已用完' : ''}
+          : publicOptions && !entries.length ? '选项已抽完' : student && !entries.length ? '可抽奖品已用完' : ''}
       </p>
       <div className="qr-stage-controls">
         {!pending && (hasDraws || !onEnd
@@ -155,11 +156,12 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
         </button>}
         {pending && !spinning && <>
           <button disabled={busy} onClick={() => onFinish(true)}>取消结果</button>
-          <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
+          <button className="qr-main-button" disabled={busy} onClick={() => onFinish(false)}>{publicOptions || pending.prize.kind === 'none' ? '确认结果' : '确认发奖'}</button>
         </>}
       </div>
     </section>
-    <aside className="qr-stage-aside" aria-label="教师操作">
+    <aside className="qr-stage-aside" aria-label={publicOptions ? "选项和记录" : "教师操作"}>
+      {publicOptions ?? <>
       <section className="qr-stage-panel qr-stage-current">
         <h4>当前学生</h4><strong>{student ? student.name : '轮次已完成'}</strong>
         <p>第 {rounds.length + (student ? 1 : 0)} 轮</p>
@@ -188,6 +190,7 @@ export function RewardStage({ activity, pool, rounds, pending, busy, onDraw, onF
         {offlineControls?.pool}
       </section>
       {offlineControls?.records}
+      </>}
       <div className="qr-stage-panel qr-stage-projection-button">
         <button onClick={openProjection}>打开投屏</button>
         {onEnd && hasDraws && !pending && <button disabled={busy} onClick={onEnd}>结束抽奖</button>}

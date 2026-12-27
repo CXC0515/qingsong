@@ -1,3 +1,4 @@
+import {isTools} from './auth/sites';
 import {closePreparationDatabase} from './database/preparationDatabase';
 import { officialAssistantUpgrade, closeOfficialAssistant, officialPrefix } from './services/assistant/officialAssistant';
 import { stopAssistant } from './services/assistant/assistantService';
@@ -50,7 +51,12 @@ const server = app.listen(runtimeConfig.port, runtimeConfig.host, () => {
   });
 });
 
-server.on('upgrade',(request,socket,head)=>{void (request.url?.startsWith(officialPrefix + '/') ? officialAssistantUpgrade(request,socket,head) : modelAdminUpgrade(request,socket,head));});
+server.on('upgrade',(request,socket,head)=>{
+  if (request.headers['x-qs-tools'] !== undefined && (!isTools(request.headers) || !request.url?.startsWith(officialPrefix + '/'))) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  void (request.url?.startsWith(officialPrefix + '/') ? officialAssistantUpgrade(request,socket,head) : modelAdminUpgrade(request,socket,head));});
 
 let shuttingDown = false;
 const shutdown = (reason: string, exitCode: number) => {

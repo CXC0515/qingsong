@@ -15,13 +15,13 @@ const speeds = {
 interface Props {
   students: PickerStudent[];
   className: string;
-  storageKey: string;
+  storageKey?: string;
   initial: PickerState;
   onDownload?: (state: PickerState) => Promise<void>;
 }
 
 export function Picker({ students, className, storageKey, initial, onDownload }: Props) {
-  const [state, setState] = useState(() => restorePicker(storageKey, initial));
+  const [state, setState] = useState(() => storageKey ? restorePicker(storageKey, initial) : initial);
   const [pending, setPending] = useState<PickerStudent[] | null>(null);
   const [highlight, setHighlight] = useState<string>();
   const [notice, setNotice] = useState('');
@@ -57,6 +57,7 @@ export function Picker({ students, className, storageKey, initial, onDownload }:
   function update(next: PickerState) {
     latestState.current = next;
     setState(next);
+    if (!storageKey) return;
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { setNotice('浏览器无法保存进度，本轮仍可在当前页面继续。'); }
   }

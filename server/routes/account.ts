@@ -1,3 +1,4 @@
+import {toolsOrigin} from '../auth/sites';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -7,7 +8,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { createInvitation } from '../auth/invitations';
 import { capturePasswordResetUrl } from '../auth/passwordResetCapture';
-import { auth } from '../auth/auth';
+import { invitationAuth } from '../auth/auth';
 import { runtimeConfig } from '../config/runtimeConfig';
 import { getAuthDatabase } from '../database/authDatabase';
 import { requireOwner } from '../middleware/authenticated';
@@ -76,7 +77,7 @@ router.post('/admin/invitations', requireOwner, (request, response) => {
       ...parsed.data,
       createdByUserId: response.locals.authSession.user.id,
     });
-    const url = new URL('/register', runtimeConfig.appUrl);
+    const url = new URL('/register', toolsOrigin || runtimeConfig.appUrl);
     url.searchParams.set('token', invitation.token);
     url.searchParams.set('email', parsed.data.email.trim().toLowerCase());
     response.status(201).json({ invitation: { ...invitation, url: url.toString() } });
@@ -101,12 +102,20 @@ router.post('/admin/accounts/:userId/password-reset', requireOwner, async (reque
   let resetUrl: string | undefined;
   try {
     resetUrl = await capturePasswordResetUrl(async () => {
-      await auth.api.requestPasswordReset({ body: { email: user.email, redirectTo: `${runtimeConfig.appUrl}/reset-password` } });
+      await invitationAuth.api.requestPasswordReset({ body: { email: user.email, redirectTo: `${toolsOrigin||runtimeConfig.appUrl}/reset-password` } });
     });
   } catch {
     return response.status(500).json({ code: 'PASSWORD_RESET_LINK_FAILED' });
   }
   if (!resetUrl) return response.status(500).json({ code: 'PASSWORD_RESET_LINK_FAILED' });
+  if (toolsOrigin) {
+    const link = new URL(resetUrl);
+    const token = link.pathname.match(/^\/api\/auth\/reset-password\/([^/]+)$/)?.[1];
+    if(!token || link.origin !== toolsOrigin) return response.status(500).json({code:'PASSWORD_RESET_LINK_FAILED'});
+    const target = new URL('/reset-password', toolsOrigin);
+    target.searchParams.set('token',decodeURIComponent(token));
+    resetUrl = target.href;
+  }
   response.json({ resetUrl, expiresInMinutes: 30 });
 });
 

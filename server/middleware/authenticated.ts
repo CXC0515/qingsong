@@ -1,3 +1,4 @@
+import {sessionAllowed,isTools} from '../auth/sites';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -6,7 +7,7 @@
 import { mkdirSync } from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { auth } from '../auth/auth';
+import { authFor } from '../auth/auth';
 import path from 'node:path';
 import { createWorkspaceContext, runWithWorkspace, WorkspaceContext, WorkspaceRole } from '../context/workspaceContext';
 import { getAuthDatabase } from '../database/authDatabase';
@@ -38,13 +39,14 @@ export const resumeAuthenticatedWorkspace = (request: Request, response: Respons
 
 export const requireAuthenticatedWorkspace = async (request: Request, response: Response, next: NextFunction) => {
   try {
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    const session = await authFor(request.headers).api.getSession({ headers: fromNodeHeaders(request.headers) });
     if (!session?.user?.id) return response.status(401).json({ code: 'AUTHENTICATION_REQUIRED' });
+    if(!sessionAllowed(request.headers,session))return response.status(403).json({code:'SITE_ACCESS_DENIED'});
     const membership = getAuthDatabase().prepare(`
       SELECT workspace_id, role, status FROM app_workspace_members WHERE user_id = ?
     `).get(session.user.id) as MembershipRow | undefined;
     if (!membership || membership.status !== 'active') return response.status(403).json({ code: 'WORKSPACE_ACCESS_DENIED' });
-    const context = createWorkspaceContext(session.user.id, membership.workspace_id, membership.role);
+    const context = createWorkspaceContext(session.user.id, membership.workspace_id, isTools(request.headers) ? 'teacher' : membership.role);
     bindAuthenticatedWorkspace(request, context);
     mkdirSync(context.dataDirectory, { recursive: true });
     mkdirSync(context.uploadDirectory, { recursive: true });

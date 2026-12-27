@@ -1,6 +1,7 @@
+import {sessionAllowed} from '../auth/sites';
 import { Router, type Request, type Response } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { auth } from '../auth/auth';
+import { authFor } from '../auth/auth';
 import { getAuthDatabase } from '../database/authDatabase';
 import { getWorkspaceContext } from '../context/workspaceContext';
 import {
@@ -41,8 +42,8 @@ const authorize = (req: Request) => {
   const context = getWorkspaceContext();
   const headers = fromNodeHeaders(req.headers);
   return async () => {
-    const session = await auth.api.getSession({ headers });
-    if (session?.user.id !== context.userId) throw Error('AUTH_EXPIRED');
+    const session = await authFor(req.headers).api.getSession({ headers });
+    if (session?.user.id !== context.userId || !sessionAllowed(req.headers,session)) throw Error('AUTH_EXPIRED');
     const member = getAuthDatabase()
       .prepare(
         "SELECT workspace_id FROM app_workspace_members WHERE user_id=? AND status='active'",
