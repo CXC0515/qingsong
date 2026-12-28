@@ -2,32 +2,31 @@ import { useState } from 'react';
 import { ArrowLeft, Maximize } from 'lucide-react';
 import { Picker } from '../features/classroom-name-picker/Picker';
 import { initialPickerState } from '../features/classroom-name-picker/model';
-import { names, parseList, type Tool } from './registry';
+import { names, type Tool } from './registry';
 import { RewardStage } from '../features/classroom-rewards/RewardStage';
 import {
-  defaultPool,
   distribution,
   settleRound,
   slotSymbols,
-  tiers,
   type Activity,
   type Pending,
   type Round,
 } from '../domain/classroomRewards';
+import { available, item, parseRoster, resultRows, stagePool, stockLeft, symbols } from './draw';
+import { download } from './workbook';
+import { Setup, percent, type Settings } from './Setup';
 import '../components/glass/runtime/liquid-glass.css';
-
-const examples = ['小宇', '小雨', '安安', '乐乐', '晨晨', '宁宁', '阳阳', '小满'];
-const prizes = ['星星贴纸', '惊喜礼物', '自选座位', '优先选择', '故事时间', '自由阅读'];
-type GameTool = Exclude<Tool, 'picker'>;
 
 export default function Play({ tool }: { tool: Tool }) {
   const picker = tool === 'picker';
-  const [text, setText] = useState('');
-  const [playing, setPlaying] = useState(false);
-  const [repeat, setRepeat] = useState(true);
-  const rows = parseList(text);
-  const max = picker ? 2000 : tool === 'lucky' ? Object.keys(slotSymbols).length : 40;
-  const invalid = rows.length > max || rows.some((s) => s.length > (picker ? 200 : 40));
+  const [settings, set] = useState<Settings>({
+    mode: picker ? 'people' : 'prizes',
+    items: [item()],
+    text: '',
+    repeat: picker,
+    repeatPrize: true,
+  });
+  const [playing, play] = useState(false);
   return (
     <main className="pt-page">
       <header>
@@ -36,72 +35,53 @@ export default function Play({ tool }: { tool: Tool }) {
           工具箱
         </a>
         <h1>{names[tool]}</h1>
-        {playing ? <button onClick={() => setPlaying(false)}>重新设置</button> : <span />}
+        {playing ? (
+          <button
+            onClick={() => {
+              if (window.confirm('返回设置将清空本轮记录，继续吗？')) play(false);
+            }}
+          >
+            重新设置
+          </button>
+        ) : (
+          <span />
+        )}
       </header>
       {!playing ? (
-        <section className="pt-form">
-          <div>
-            <label htmlFor="items">
-              {picker ? '参与名单' : '选项'}　{rows.length}
-            </label>
-            <button onClick={() => setText(rows.length ? '' : (picker ? examples : prizes).join('\n'))}>
-              {rows.length ? '清空' : '填入示例'}
-            </button>
-          </div>
-          <textarea
-            id="items"
-            value={text}
-            maxLength={60000}
-            autoComplete="off"
-            onChange={(e) => setText(e.target.value)}
-            placeholder={picker ? '每行一个名字，可直接粘贴 Excel 名单' : '每行一个选项，可用逗号分隔'}
-          />
-          {invalid && (
-            <p role="alert">
-              最多 {max} 项，每项不超过 {picker ? 200 : 40} 字
-            </p>
-          )}
-          <div>
-            <label>
-              <input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> 允许重复
-            </label>
-            <button className="pt-primary" disabled={!rows.length || invalid} onClick={() => setPlaying(true)}>
-              {picker ? '进入点名' : '开始抽取'}
-            </button>
-          </div>
-        </section>
-      ) : tool === 'picker' ? (
+        <Setup
+          tool={tool}
+          value={settings}
+          set={set}
+          start={() => {
+            play(true);
+            window.scrollTo(0, 0);
+          }}
+        />
+      ) : picker ? (
         <Picker
-          students={rows.map((name, i) => ({ name, id: String(i + 1), studentNo: String(i + 1) }))}
+          students={parseRoster(settings.text)}
           className="随机点名"
-          initial={{ ...initialPickerState(), repeat }}
+          initial={{ ...initialPickerState(), repeat: settings.repeat }}
         />
       ) : (
-        <Draw tool={tool} repeat={repeat} rows={rows} />
+        <Draw tool={tool} value={settings} />
       )}
     </main>
   );
 }
-
-function Draw({ tool, repeat, rows }: { tool: GameTool; repeat: boolean; rows: string[] }) {
+function Draw({ tool, value }: { tool: Tool; value: Settings }) {
   const [id] = useState(() => crypto.randomUUID());
-  const [weights, setWeights] = useState(rows.map(() => 1));
   const [rounds, setRounds] = useState<Round[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [notice, notify] = useState('');
   const game = tool === 'lucky' ? 'slot' : tool === 'gacha' ? 'gashapon' : 'wheel';
-  const pool = defaultPool();
-  // Use one stock unit per unit of weight. Recompute from the original options on every round.
-  pool.prizes = rows.map((name, i) => ({
-    id: String(i),
-    name,
-    tier: tiers[i % tiers.length].id,
-    kind: 'physical',
-    quantity: !repeat && rounds.some((r) => r.prize.id === String(i)) ? 0 : weights[i],
-  }));
-  for (const tier of tiers)
-    pool.weights[tier.id] = pool.prizes.filter((p) => p.tier === tier.id).reduce((n, p) => n + p.quantity, 0);
-  const symbols = Object.keys(slotSymbols) as (keyof typeof slotSymbols)[];
-  pool.slotBindings = Object.fromEntries(symbols.slice(0, rows.length).map((s, i) => [s, String(i)]));
+  const only = value.mode === 'people';
+  const people = value.mode === 'prizes' ? [] : parseRoster(value.text);
+  const eligible = available(people, value.repeat, rounds);
+  const items = only ? [] : value.items.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim() }));
+  const left = stockLeft(items, rounds, value.repeatPrize);
+  const pool = stagePool(items, left, people.length ? eligible.length : 1, only);
+  const entries = distribution(pool, [], game);
   const activity: Activity = {
     id,
     name: names[tool],
@@ -117,18 +97,28 @@ function Draw({ tool, repeat, rows }: { tool: GameTool; repeat: boolean; rows: s
     participants: [{ id: 'local', name: '', number: '' }],
     pending,
   };
-  const entries = distribution(pool, [], game);
+  const records = resultRows(rounds, people, items);
   function draw() {
     if (pending || !entries.length) return;
-    let value = Math.random();
-    const { id: option, name, tier, kind } = entries.find((p) => (value -= p.probability) < 0) ?? entries.at(-1)!;
+    const index = Math.floor(Math.random() * eligible.length);
+    const person = eligible[index];
+    let ticket = Math.random();
+    // Numbered sectors group large rosters. The selected person is uniform across all eligible rows.
+    const prize = only
+      ? entries[index % entries.length]
+      : (entries.find((p) => (ticket -= p.probability) < 0) ?? entries.at(-1)!);
+    const label =
+      person && people.some((p) => p.id !== person.id && p.name === person.name)
+        ? person.name + '（' + (person.studentNo || person.id) + '）'
+        : person?.name;
+    const name = [label, only ? '' : prize.name].filter(Boolean).join('　');
     setPending({
       id: crypto.randomUUID(),
       sequence: rounds.length + 1,
-      studentId: 'local',
-      prize: { id: option, name, tier, kind },
+      studentId: person?.id ?? 'local',
+      prize: { id: prize.id, name, tier: prize.tier, kind: prize.kind },
       drawnAt: new Date().toISOString(),
-      slotSymbol: game === 'slot' ? symbols[Number(option)] : undefined,
+      slotSymbol: game === 'slot' ? symbols[Number(prize.id)] : undefined,
     });
   }
   return (
@@ -142,46 +132,42 @@ function Draw({ tool, repeat, rows }: { tool: GameTool; repeat: boolean; rows: s
       onFinish={(cancel) => {
         if (pending && !cancel) setRounds([...rounds, settleRound(pending, false, new Date().toISOString())]);
         setPending(null);
+        notify('');
       }}
       publicOptions={
         <>
           <section className="qr-stage-panel">
-            <strong>选项与权重</strong>
-            {rows.map((row, i) => (
-              <label key={i} className="pt-entry">
-                <span>
-                  {game === 'wheel'
-                    ? entries.findIndex((p) => p.id === String(i)) >= 0
-                      ? entries.findIndex((p) => p.id === String(i)) + 1 + '号 '
-                      : ''
-                    : game === 'slot'
-                      ? slotSymbols[symbols[i]] + ' / '
-                      : ''}
-                  {row}
-                </span>
-                {!pool.prizes[i].quantity ? (
-                  <small>已抽中</small>
-                ) : (
-                  <input
-                    aria-label={row + '权重'}
-                    type="number"
-                    min={1}
-                    max={100}
-                    disabled={!!pending}
-                    value={weights[i]}
-                    onChange={(e) => {
-                      const n = Math.min(100, Math.max(1, Math.trunc(+e.target.value)));
-                      setWeights(weights.map((w, j) => (i === j ? n : w)));
-                    }}
-                  />
-                )}
-              </label>
-            ))}
-          </section>
-          <section className="qr-stage-panel">
-            <strong>抽取记录　{rounds.length}</strong>
-            <p>{rounds.map((r) => r.prize.name).join('、')}</p>
-            <button disabled={!!pending || !rounds.length} onClick={() => setRounds([])}>
+            <strong>抽取记录　{records.length}</strong>
+            {people.length > 0 && (
+              <p>
+                可参与 {eligible.length} / {people.length} 人
+              </p>
+            )}
+            <ol>
+              {records
+                .slice()
+                .reverse()
+                .map(([n, no, name, prize]) => (
+                  <li key={n}>
+                    {n}. {[no, name, prize].filter(Boolean).join('　')}
+                  </li>
+                ))}
+            </ol>
+            <button
+              disabled={!!pending || !records.length}
+              onClick={() => void download(records).catch(() => notify('导出失败，请重试'))}
+            >
+              导出 Excel
+            </button>
+            <button
+              disabled={!!pending || !records.length}
+              onClick={() => {
+                if (window.confirm('清空本轮记录并恢复全部名额和库存？')) {
+                  setRounds([]);
+                  notify('');
+                }
+              }}
+            >
               重开一轮
             </button>
             {document.fullscreenEnabled && (
@@ -195,6 +181,52 @@ function Draw({ tool, repeat, rows }: { tool: GameTool; repeat: boolean; rows: s
               >
                 <Maximize size={16} />
               </button>
+            )}
+            {notice && <p role="alert">{notice}</p>}
+          </section>
+          <section className="qr-stage-panel">
+            {only ? (
+              <details>
+                <summary>参与名单（{eligible.length} 人）</summary>
+                <ol>
+                  {eligible.map((p, i) => (
+                    <li key={p.id}>
+                      {game === 'slot'
+                        ? slotSymbols[symbols[i % entries.length]]
+                        : game === 'wheel'
+                          ? (i % entries.length) + 1 + '号'
+                          : ''}
+                      　{p.studentNo} {p.name}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            ) : (
+              <>
+                <strong>奖品与剩余数量</strong>
+                {items.map((row, i) => {
+                  const j = entries.findIndex((p) => p.id === String(i));
+                  return (
+                    <div className="pt-entry" key={i}>
+                      <span>
+                        {game === 'wheel' && j >= 0
+                          ? j + 1 + '号 '
+                          : game === 'slot'
+                            ? slotSymbols[symbols[i]] + ' / '
+                            : ''}
+                        {row.name}
+                      </span>
+                      <span>
+                        {!left[i]
+                          ? '已抽完'
+                          : (isFinite(left[i]) ? left[i] + ' 份' : '不限') +
+                            '　' +
+                            percent(entries[j]?.probability ?? 0)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
             )}
           </section>
         </>
