@@ -1,12 +1,17 @@
-# 青松教师 海外生产运维手册
+# 青松教师双站生产运维手册
 
-> 文档版本：`v2.0`
-> 日期：2026-09-16
-> 当前入口：`https://td.unreached.top`
+> 文档版本：`v2.1`
+> 日期：2026-12-28
+> 状态：现行
+> 本次概要：按变更范围选择发布目标，补充双站构建、上线核验和回滚清单。
 
 ## 1. 边界与目录
 
-本手册只适用于腾讯云硅谷实例上的 青松教师。上海实例预留给 Hermes，不是 青松教师 的回滚源或数据源。旧 MacBook + Cloudflare Tunnel 部署已退出当前架构，历史记录仅通过 Git 追溯。
+[青松原站](https://td.unreached.top/)与[拾光工具箱](https://tools.unreached.cn/)的教师工作区共用硅谷业务后端，浏览器加载各站独立构建的前端。架构和权限边界见[双站专项文档](./TOOLS_AND_TEACHER_SITE.md)。
+
+上海仅发布工具站静态文件，入口为 `/var/www/unreached-tools/current`，业务请求经该站 Nginx 转发到硅谷。上海不保存青松业务库。发布工具站不得影响个人主页、Hermes 或其他服务。
+
+下列目录、systemd 服务、备份和恢复操作均属于硅谷原站。
 
 ```text
 /opt/teacher-dashboard/current
@@ -21,7 +26,7 @@
 - 应用监听：`127.0.0.1:4317`
 - 环境变量文件必须为 `root:root`、权限 `600`；不得输出或提交密钥。
 
-## 2. 日常只读检查
+## 2. 硅谷原站日常只读检查
 
 ```bash
 sudo systemctl status teacher-dashboard --no-pager
@@ -46,16 +51,47 @@ curl -sSI https://td.unreached.top/
 
 ## 3. 发布新版本
 
-正式服务只能发布已验收并合入 `origin/main` 的提交：
+### 3.1 确定发布范围
 
-1. 在 `/opt/teacher-dashboard/releases/<commit>` 创建新发布目录。
-2. 先按 `.node-version` 安装/选用项目运行时（Linux安装器：`sudo bash ops/linux/install-node-runtime.sh`），把对应 `bin` 放到 PATH 首位。当前固定Node24.22.1；应用、DSH和备份使用同版。新发布分别执行根目录与agent的 `npm ci --no-audit --no-fund`、类型检查、构建和与风险相称的测试。不要复用旧Node的原生模块；详见 [Node统一](NODE24_UNIFICATION.md)。
-3. 确认数据结构变更及恢复点；需要迁移时先按 [WEB_DATA_MIGRATION_RUNBOOK.md](./WEB_DATA_MIGRATION_RUNBOOK.md) 创建在线产品快照。
-4. 原子更新 `/opt/teacher-dashboard/current` 符号链接。
-5. `sudo systemctl restart teacher-dashboard`，检查日志、回环健康和公网健康。
-6. 验收前保留上一发布目录，不删除当前数据目录。
+先记录两站各自的 `current` 实际指向和回滚目标，分别比较当前运行提交与目标 `origin/main` 的差异。检查共享组件、样式和动态加载模块的引用关系。一次包含多类改动时合并各行要求，核对授权覆盖所有发布目标。
 
-不得从临时 Codex worktree 长期运行生产服务。
+| 变更范围 | 硅谷原站 | 上海工具站 |
+| --- | --- | --- |
+| 共用教师端前端，包括课堂奖励、成长树和共享样式 | 构建并发布 | 同一提交构建并发布 |
+| 仅共用业务后端 | 发布并验证接口 | 验证转发、权限和接口兼容性 |
+| 仅公开工具 | 保持原版 | 构建并发布 |
+| 仅原站专属功能，如管理后台 | 构建并发布 | 保持原版 |
+| 业务数据库迁移 | 备份、迁移并校验 | 验证教师工作区接口兼容性，无本地业务库迁移 |
+
+纯文档变更无需发布。单站发布允许两站提交不同，未变更站点仍需按第 3.3 节复核。
+
+### 3.2 构建与切换
+
+1. 只使用已验收并合入 `origin/main` 的提交，记录完整提交号。按 [.node-version](../.node-version) 选择运行时，安装依赖、执行 `npm run lint` 和相关测试。按下表生成所需产物，双站发布时先完成两份构建再切换。不得从临时 worktree 长期运行正式服务。
+
+   | 目标 | 构建命令 | 发布目录 |
+   | --- | --- | --- |
+   | 原站 | `npm run build` | `/opt/teacher-dashboard/releases/<commit>`，包含应用、运行依赖和 `dist/` |
+   | 工具站 | `npm run build:tools` | `/var/www/unreached-tools/releases/<commit>`，仅上传 `dist-tools/` 内的文件 |
+
+2. 硅谷按[运行时规范](./NODE24_UNIFICATION.md)为应用、DSH 和备份选用同版 Node。按当前锁文件，在新发布目录执行 `npm ci --legacy-peer-deps --no-audit --no-fund`，再执行 `npm ci --prefix agent --no-audit --no-fund`，不复用旧版原生模块。重启前核对批改、材料、资料处理任务及助手会话，避免中断正在执行的工作。
+3. 涉及迁移时，按[数据迁移手册](./WEB_DATA_MIGRATION_RUNBOOK.md)先演练，停写后使用 SQLite 在线备份创建独立手工恢复点。校验清单、数据库完整性、关键计数及引用文件后再迁移，迁移后复核。第 5 节的自动任务不能替代该恢复点。
+4. 双站发布先确认新后端兼容仍在线的旧前端。原子切换硅谷 `/opt/teacher-dashboard/current`，按授权启动或重启 `teacher-dashboard`，通过原站核验后再切换上海。若新旧版本不兼容，先明确停写窗口与回滚方案。
+5. 上海先逐项核对静态文件清单和 SHA-256，再原子切换 `/var/www/unreached-tools/current`。仅更新静态文件无需重启 Nginx 或硅谷服务。保留两站原发布目录。
+
+### 3.3 发布核验与交付
+
+- [ ] **版本**　在两台主机分别用 `readlink -f` 核对各自的 `current`。硅谷还需核对服务主进程的实际工作目录。与本次各站目标逐一比对。
+- [ ] **公网资源**　从两个公网首页分别追踪入口脚本、样式和本次改动涉及的动态模块，与各自发布产物逐项比对 SHA-256。工具站内部教师界面按需加载，必须追踪入口引用的教师模块及相关样式。只检查公开首页无法验证教师界面。
+- [ ] **原站服务**　执行第 2 节检查，核对服务、备份定时器、异常重启次数、回环与公网健康，以及未登录业务接口的权限响应。
+- [ ] **工具站服务**　核对公开工具可打开、`/api/devices/status` 正常响应、未授权设备访问教师业务接口被拒绝。涉及后端变更时验证两站接口兼容性。
+- [ ] **交付**　逐站记录发布前后提交、资源核验、服务状态和回滚目标。未切换的站点说明原因。缺少授权账号、真机或校园现场验证时单列待验收项，不能把资源核验当作登录后业务验收。
+
+### 3.4 异常与回滚
+
+- 任何受影响站点未通过核验，停止后续切换，报告已上线范围、失败点和当前版本。核对回滚授权及新旧前后端、数据库兼容性。
+- 仅工具站静态文件异常时，经授权将上海 `current` 原子切回已记录的上一版，复查公网入口、教师模块和接口。无需恢复业务数据。
+- 原站异常时，确认旧代码能读取当前数据库并服务仍在线的工具站，再按授权切回旧目录、重启并复核两站。涉及不兼容迁移时先停写并保留新增数据，按第 5 节另行确认恢复方案，禁止直接覆盖现库。
 
 ## 4. 服务操作
 
@@ -74,7 +110,7 @@ sudo systemctl start teacher-dashboard-backup.service
 
 自动任务每天 03:15 检查数据；无变化时跳过，有变化时生成并验证快照，仅保留最近两份成功的自动快照。升级前手工恢复点不参与自动清理。
 
-手工备份：
+手动触发自动备份任务（仍遵循自动保留策略）：
 
 ```bash
 sudo systemctl start teacher-dashboard-backup.service
@@ -92,12 +128,12 @@ sudo -u teacher-dashboard /opt/teacher-dashboard/runtimes/node-v24.22.1-linux-x6
 
 随后把环境文件中的 `APP_DATA_ROOT` 指向新目录，启动服务并验收。禁止把快照覆盖到原目录，禁止普通复制在线 SQLite。
 
-## 6. Nginx、证书与 DNS
+## 6. 硅谷原站 Nginx、证书与 DNS
 
 - 阿里云 DNS：`td.unreached.top` 的 A 记录指向 `43.172.77.153`。
 - 腾讯云实例防火墙与 UFW 均需放行 80/443；2026-09-16 曾因云防火墙缺少 443 导致公网 TLS 握手无法到达 Nginx。
 - Nginx 只代理到 `127.0.0.1:4317`，上传限制为 82 MiB，请求读取/发送超时为 600 秒。
-- Let's Encrypt 证书由 Certbot 管理；当前证书到期日为 2026-12-15。续期检查：
+- Let's Encrypt 证书由 Certbot 管理；到期日以当前证书为准。续期检查：
 
 ```bash
 sudo certbot renew --dry-run
@@ -138,7 +174,8 @@ systemctl list-timers --all | grep certbot
 | 版本 | 日期 | 状态 | 修改概要 |
 | --- | --- | --- | --- |
 | v1.x | 2026-09-08 至 2026-09-12 | 已归档 | MacBook、Cloudflare Tunnel 和备案期间本地运行方案。 |
-| v2.0 | 2026-09-16 | 当前 | 改为腾讯云硅谷、Nginx、systemd、Let's Encrypt 和服务器产品快照运维。 |
+| v2.0 | 2026-09-16 | 历史 | 改为腾讯云硅谷、Nginx、systemd、Let's Encrypt 和服务器产品快照运维。 |
+| v2.1 | 2026-12-28 | 当前 | 增加双站发布范围、构建顺序、独立核验和回滚规则。 |
 
 ## 教学助手运行与发布补充（2026-10-27）
 
