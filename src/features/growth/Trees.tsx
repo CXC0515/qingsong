@@ -1,10 +1,10 @@
 import { isDemoRoute } from '../../demo/entry';
 import { MeadowToolbar } from './Controls';
-import { ChevronRight, Search, ZoomIn, ZoomOut, Monitor, Droplets } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, ZoomIn, ZoomOut, Monitor, Droplets } from 'lucide-react';
 import { readGrowth } from '../../services/growthApi';
 import { GlassButton } from '../../components/glass/Glass';
 import { useState, useEffect, useRef } from 'react';
-import { stageOf, stages, caps, type Pupil, type GrowthView } from '../../domain/growth';
+import { defaultDeductions, stageOf, stages, caps, type Pupil, type GrowthView } from '../../domain/growth';
 const pins = import.meta.glob('../../../docs/assets/growth/trees/*.png', { eager: true, import: 'default' }) as Record<
   string,
   string
@@ -35,6 +35,9 @@ export function Personal({
   water,
   readonly,
   onGrowth,
+  details,
+  move,
+  blocked,
   privateView = false,
 }: {
   view: GrowthView;
@@ -42,9 +45,39 @@ export function Personal({
   exchange: (i: number) => void;
   water: (amount: number) => void;
   readonly: boolean;
+  details?: () => void;
+  move?: (delta: number) => void;
+  blocked?: boolean;
   onGrowth?: () => void;
   privateView?: boolean;
 }) {
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const scene = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!move || blocked) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.defaultPrevented ||
+        !scene.current?.getClientRects().length
+      )
+        return;
+      if (
+        (e.target as HTMLElement).closest('input,select,textarea,[contenteditable=true],[role=slider],[role=tablist]')
+      )
+        return;
+      if (document.querySelector('dialog[open]') && !scene.current.matches('dialog:modal .gro-hero')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        move(e.key === 'ArrowLeft' ? -1 : 1);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [move, blocked]);
   const previous = useRef({ id: p.id, total: p.total });
   const [gain, setGain] = useState(0);
   useEffect(() => {
@@ -71,8 +104,47 @@ export function Personal({
         </div>
         <span>{stages[stage]}</span>
       </div>
-      <div className="gro-hero" key={p.id + '-' + p.total}>
+      <div
+        ref={scene}
+        className="gro-hero"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touch.current =
+            move && !blocked && e.touches.length === 1 && !(e.target as HTMLElement).closest('button')
+              ? { x: t.clientX, y: t.clientY }
+              : null;
+        }}
+        onTouchEnd={(e) => {
+          const start = touch.current;
+          touch.current = null;
+          if (!start || blocked) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - start.x;
+          if (Math.abs(dx) > Math.max(50, Math.abs(t.clientY - start.y) * 1.5)) move?.(dx < 0 ? 1 : -1);
+        }}
+        key={p.id + '-' + p.total}
+      >
         <Pine stage={stage} />
+        {move && (
+          <>
+            <GlassButton
+              containerClassName="gro-step gro-prev"
+              aria-label="上一位学生"
+              disabled={blocked}
+              onClick={() => move(-1)}
+            >
+              <ChevronLeft size={22} />
+            </GlassButton>
+            <GlassButton
+              containerClassName="gro-step gro-next"
+              aria-label="下一位学生"
+              disabled={blocked}
+              onClick={() => move(1)}
+            >
+              <ChevronRight size={22} />
+            </GlassButton>
+          </>
+        )}
         {gain > 0 && (
           <span className="gro-drop" role="status">
             ＋{gain}
@@ -124,14 +196,28 @@ export function Personal({
         )}
         {!readonly && (
           <>
-            <div className="gro-quick" role="group" aria-label="浇灌">
+            <div className="gro-quick gro-add" role="group" aria-label="浇灌">
               {[1, 2, 3, ...(rules.quick ?? [5, 10])].map((n, i) => (
-                <GlassButton key={i} aria-label={'浇灌 ' + n + ' 分'} onClick={() => water(n)}>
+                <GlassButton disabled={blocked} key={i} aria-label={'浇灌 ' + n + ' 分'} onClick={() => water(n)}>
                   +{n}
                 </GlassButton>
               ))}
             </div>
+            {!privateView && (
+              <div className="gro-quick gro-sub" role="group" aria-label="扣分">
+                {(rules.deductions ?? defaultDeductions).map((n, i) => (
+                  <GlassButton key={i} disabled={blocked} aria-label={'扣 ' + n + ' 分'} onClick={() => water(-n)}>
+                    −{n}
+                  </GlassButton>
+                ))}
+              </div>
+            )}
             <div className="gro-actions">
+              {details && (
+                <GlassButton onClick={details} disabled={blocked}>
+                  积分明细
+                </GlassButton>
+              )}
               <GlassButton variant="primary" onClick={() => exchange(-1)}>
                 兑换奖励
               </GlassButton>

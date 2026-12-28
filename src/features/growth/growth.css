@@ -187,7 +187,7 @@
   left: 54%;
 }
 .gro-hero {
-  height: clamp(260px, 52dvh, 520px);
+  height: clamp(205px, 100dvh - 486px, 520px);
   container-type: size;
   background-position: left center;
   background-size: 240% 110%;
@@ -1285,12 +1285,85 @@ dialog .growth,
   overflow-wrap: anywhere;
 }
 .gro-pupil-heading .qs-button-host .qs-button {
-  min-height: 36px;
+  height: 100%;
   padding-inline: 12px;
   white-space: nowrap;
 }
-@media (pointer: coarse) {
-  .gro-pupil-heading .qs-button-host .qs-button {
-    min-height: 44px;
-  }
+.growth .gro-step {
+  position: absolute;
+  top: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  z-index: 2;
+}
+.growth .gro-step .qs-button {
+  padding: 0;
+  height: 100%;
+}
+.gro-prev {
+  left: 12px;
+}
+.gro-next {
+  right: 12px;
+}
+.gro-hero {
+  touch-action: pan-y pinch-zoom;
+}
+.gro-add .qs-button-host .qs-button {
+  color: #218358;
+}
+.gro-sub .qs-button-host .qs-button,
+.gro-sub.gro-presets span {
+  color: #ce2c31;
+}
+.gro-sub .qs-button-host[data-lg-profile='control'] {
+  --lg-tint: color-mix(in srgb, #fee5e5 48%, transparent);
+}
+.dark .gro-add .qs-button-host .qs-button {
+  color: #3dd68c;
+}
+.dark .gro-sub .qs-button-host .qs-button,
+.dark .gro-sub.gro-presets span {
+  color: #ff9592;
+}
+.dark .gro-sub .qs-button-host[data-lg-profile='control'] {
+  --lg-tint: color-mix(in srgb, #500f1c 48%, transparent);
+}
+.gro-add + .gro-sub {
+  margin-top: -8px;
+}
+.growth .gro-notice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: max-content;
+  max-width: 94vw;
+}
+.growth .gro-notice button.qs-button {
+  pointer-events: auto;
+  color: inherit;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.gro-ledger-group > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 12px;
+}
+.gro-ledger-group {
+  border-top: 0.5px solid var(--gro-line);
+}
+.gro-restore-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  gap: 10px;
+  align-items: center;
+}
+.gro-restore-row > span {
+  overflow-wrap: anywhere;
+}
+.gro-restore-row > span:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

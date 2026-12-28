@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { GlassButton, GlassSegments } from '../../components/glass/Glass';
-import { caps, stages, type GrowthView, type Policy } from '../../domain/growth';
+import { defaultDeductions, caps, stages, type GrowthView, type Policy } from '../../domain/growth';
 import type { Command } from '../../services/growthApi';
 import { Pine, Cone } from './Trees';
 import { GrowthSelect } from './Controls';
@@ -114,6 +114,32 @@ function Thresholds({ v, save, busy, trees }: Props & { trees: boolean }) {
                 />
               ) : (
                 <span key={i}>+{n}</span>
+              ),
+            )}
+          </div>
+          <strong>快捷扣分</strong>
+          <div className="gro-presets gro-sub">
+            {(rules.deductions ?? defaultDeductions).map((n, i) =>
+              edit ? (
+                <input
+                  key={i}
+                  aria-label={'扣分档位 ' + (i + 1)}
+                  type="number"
+                  required
+                  min={1}
+                  max={999}
+                  value={n || ''}
+                  onChange={(e) =>
+                    update({
+                      ...rules,
+                      deductions: (rules.deductions ?? defaultDeductions).map((x, j) =>
+                        i === j ? +e.target.value : x,
+                      ),
+                    })
+                  }
+                />
+              ) : (
+                <span key={i}>−{n}</span>
               ),
             )}
           </div>

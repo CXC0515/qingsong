@@ -514,6 +514,17 @@ migrations.push(growthMigration,calendarMigration, {
       WHERE snapshot IS NULL;
   `,
 });
+migrations.push({
+  version: 27,
+  sql: `
+    ALTER TABLE growth_ledger ADD COLUMN operation TEXT;
+    DROP VIEW growth_accounts;
+    CREATE VIEW growth_accounts AS SELECT season,student,sum(amount) balance,
+      sum(CASE WHEN source IN ('exchange','manualDebit','undoDebit','restoreDebit','revertDebit')
+        THEN 0 ELSE amount END) total
+      FROM growth_ledger GROUP BY season,student;
+  `,
+});
 export const runRosterMigrations = (database: Database.Database) => {
   const currentVersion = database.pragma('user_version', { simple: true }) as number;
   const pending = migrations.filter(migration => migration.version > currentVersion);

@@ -58,9 +58,11 @@ export function post(
   label: string,
   amount: number,
   rate = amount,
+  operation: string | null = null,
+  created = now(),
 ) {
   const id = randomUUID();
-  db.prepare('INSERT INTO growth_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO growth_ledger VALUES(?,?,?,?,?,?,?,?,?,?)').run(
     id,
     season,
     student,
@@ -69,7 +71,8 @@ export function post(
     label,
     amount,
     rate,
-    now(),
+    created,
+    operation,
   );
   return id;
 }

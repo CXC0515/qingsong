@@ -1,3 +1,4 @@
+import { manualPoints, recoveryPlan, type ManualPoint } from '../../../src/domain/growth';
 import { rewardStore } from '../../repositories/classroomRewardsRepository';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -17,6 +18,7 @@ const ascending = (count: number) =>
     .length(count)
     .refine((a) => a.every((v, i) => !i || a[i - 1] < v));
 const rulesSchema = z.object({
+  deductions: z.array(integer.positive().max(999)).length(5).optional(),
   quick: z.array(integer.positive().max(999)).length(2).optional(),
   levels: ascending(7).refine((a) => a[0] === 0),
   costs: ascending(3).refine((a) => a[0] > 0),
@@ -35,6 +37,10 @@ const command = z.discriminatedUnion('type', [
     amount: integer.positive().max(20),
     reason: z.string().trim().max(120),
   }),
+  z.object({ type: z.literal('deduct'), student: idSchema, amount: integer.positive().max(999) }),
+  z.object({ type: z.literal('undoBatch'), batch: idSchema, head: idSchema }),
+  z.object({ type: z.literal('restore'), cutoff: z.iso.datetime(), student: idSchema.optional(), head: idSchema }),
+  z.object({ type: z.literal('revert'), operation: idSchema, head: idSchema }),
   z.object({ type: z.literal('undo'), id: idSchema }),
   z.object({ type: z.literal('settings'), rules: rulesSchema }),
   z.object({
@@ -257,22 +263,67 @@ export function writeGrowth(input: z.infer<typeof writeSchema>) {
         );
       };
       switch (c.type) {
-        case 'water':
+        case 'water': {
+          const time = now();
           for (const id of new Set(c.ids)) {
             pupil(id);
-            post(s.id, id, 'water', operationId, c.reason, c.amount);
+            post(s.id, id, 'water', operationId, c.reason, c.amount, c.amount, operationId, time);
           }
           break;
-        case 'undo': {
-          const row = db
-            .prepare("SELECT * FROM growth_ledger WHERE season=? AND id=? AND source='water'")
-            .get(s.id, c.id) as Entry;
-          ensure(
-            row && !db.prepare("SELECT 1 FROM growth_ledger WHERE source='undo' AND ref=?").get(c.id),
-            '浇灌不存在或已经撤销',
-          );
-          pupil(row.student);
-          post(s.id, row.student, 'undo', c.id, '撤销' + row.label, -row.amount);
+        }
+        case 'deduct':
+          pupil(c.student);
+          post(s.id, c.student, 'manualDebit', operationId, '教师扣分', -c.amount);
+          break;
+        case 'undo':
+        case 'undoBatch':
+        case 'restore':
+        case 'revert': {
+          const entries = db
+            .prepare('SELECT * FROM growth_ledger WHERE season=? ORDER BY rowid DESC')
+            .all(s.id) as Entry[];
+          if (c.type !== 'undo') ensure(entries[0]?.id === c.head, '积分已变化');
+          const time = now();
+          const active = new Set(roster(s).students.map((p) => p.id));
+          let targets: ManualPoint[];
+          if (c.type === 'restore') {
+            const cutoff = Date.parse(c.cutoff);
+            ensure(cutoff <= Date.now(), '恢复时间不能晚于现在');
+            if (c.student) pupil(c.student);
+            targets = recoveryPlan(entries, cutoff, c.student ? new Set([c.student]) : active);
+          } else {
+            const points = manualPoints(entries);
+            if (c.type === 'undo') {
+              const point = points.get(c.id);
+              ensure(point?.active, '记录不存在或已经撤销');
+              targets = [point];
+            } else if (c.type === 'undoBatch') {
+              targets = [...points.values()].filter(
+                (p) =>
+                  p.active &&
+                  p.original.source === 'water' &&
+                  p.original.ref === c.batch &&
+                  active.has(p.original.student),
+              );
+            } else {
+              const rows = entries.filter(
+                (e) => e.operation === c.operation && ['restore', 'restoreDebit'].includes(e.source),
+              );
+              const ids = new Set(rows.map((e) => e.id));
+              targets = [...points.values()].filter((p) => ids.has(p.last.id));
+              ensure(targets.length === rows.length, '恢复后相关记录已更改，无法整批撤销');
+            }
+          }
+          ensure(targets.length, '没有可操作的记录');
+          const kind = c.type === 'undoBatch' ? 'undo' : c.type;
+          const checked = new Set<string>();
+          for (const { original, last } of targets) {
+            if (!checked.has(original.student)) pupil(original.student);
+            checked.add(original.student);
+            const source = kind + (original.source === 'manualDebit' ? 'Debit' : '');
+            const label = kind === 'undo' ? '撤销' + original.label : kind === 'restore' ? '积分恢复' : '撤销积分恢复';
+            post(s.id, original.student, source, last.id, label, -last.amount, -last.amount, operationId, time);
+          }
           break;
         }
         case 'policy': {
