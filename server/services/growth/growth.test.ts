@@ -563,3 +563,83 @@ scenario('自定义项目归档保留规则，学期内累计不跨期', () => {
   log('2027-02-02');
   assert.equal(a.read().students[0].balance, 7);
 });
+
+scenario('42 人历史批次先撤 2 人，再整批撤回，重试不重复记账', () => {
+  const { classId, student, run, read, request } = setup();
+  const ids = [
+    student,
+    ...Array.from({ length: 41 }, (_, i) => createStudent({ classId, name: '同学' + i, studentNo: String(i + 2) }).id),
+  ];
+  const batch = request({ type: 'water', ids, amount: 2, reason: '全班' });
+  writeGrowth(batch);
+  db.prepare('UPDATE growth_ledger SET operation=NULL WHERE season=?').run(batch.season);
+  const rows = read().entries;
+  assert.equal(rows.length, 42);
+  for (const e of rows.slice(0, 2)) run({ type: 'undo', id: e.id });
+  const undo = request({ type: 'undoBatch', batch: batch.operationId, head: read().entries[0].id });
+  writeGrowth(undo);
+  writeGrowth(undo);
+  const v = read();
+  assert.equal(v.entries.filter((e) => e.operation === undo.operationId).length, 40);
+  assert.ok(v.students.every((p) => !p.balance && !p.total));
+  assert.throws(() => run({ ...undo.command, head: v.entries[0].id }));
+  assert.throws(() => run({ type: 'undo', id: rows[2].id }));
+});
+
+scenario('恢复 100 次误操作，保留课堂、兑换和机会，撤销恢复后仍可单笔撤销', () => {
+  const { classId, student, read, run, request, water, ticket } = setup();
+  run(policy('participation', 1, 2));
+  recordBehavior({
+    classId,
+    studentId: student,
+    kind: 'participation',
+    note: '',
+    operationId: uuid(),
+    occurredDate: today(),
+  });
+  for (let i = 0; i < 100; i++) water(1);
+  ticket();
+  run({ type: 'deduct', student, amount: 2 });
+  const v = read();
+  assert.equal(v.students[0].balance, 95);
+  assert.equal(v.students[0].total, 102);
+  const cutoff = today() + 'T00:00:00+08:00';
+  const restore = request({ type: 'restore', head: v.entries[0].id, cutoff: new Date(cutoff).toISOString() });
+  writeGrowth(restore);
+  writeGrowth(restore);
+  const restored = read();
+  assert.deepEqual(restored.students[0], { ...v.students[0], balance: -3, total: 2, tickets: 1 });
+  assert.deepEqual(restored.orders, v.orders);
+  assert.equal(restored.entries.filter((e) => e.operation === restore.operationId).length, 101);
+  run({ type: 'revert', operation: restore.operationId, head: restored.entries[0].id });
+  assert.deepEqual(read().students, v.students);
+  run({ type: 'undo', id: v.entries[0].id });
+  assert.equal(read().students[0].balance, 97);
+  assert.equal(read().students[0].total, 102);
+  assert.equal(frames(read()).at(-1)?.students[0].total, 102);
+  assert.throws(() => run({ type: 'revert', operation: restore.operationId, head: read().entries[0].id }));
+});
+
+scenario('指定时间和学生恢复可还原已撤销浇灌，旧预览拒绝写入', () => {
+  const { student, classId, read, run, water } = setup();
+  const second = createStudent({ name: '同学', classId, studentNo: '02' }).id;
+  water(7);
+  const original = read().entries[0];
+  db.prepare('UPDATE growth_ledger SET created=? WHERE id=?').run('2020-01-01T00:00:00.000Z', original.id);
+  run({ type: 'undo', id: original.id });
+  const restore = { type: 'restore', student, cutoff: '2020-01-01T00:01:00.000Z', head: read().entries[0].id };
+  run({ type: 'deduct', student: second, amount: 1 });
+  assert.throws(() => run(restore), /积分已变化/);
+  run({ ...restore, head: read().entries[0].id });
+  assert.deepEqual(
+    read().students.map((p) => [p.balance, p.total]),
+    [
+      [7, 7],
+      [-1, 0],
+    ],
+  );
+  run({ type: 'undo', id: original.id });
+  assert.equal(read().students[0].balance, 0);
+  run({ type: 'settings', rules: { ...read().rules, deductions: [1, 2, 4, 6, 9] } });
+  assert.deepEqual(read().rules.deductions, [1, 2, 4, 6, 9]);
+});

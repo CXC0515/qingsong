@@ -1,4 +1,4 @@
-import type { GrowthView } from './growth';
+import { affectsGrowth, type GrowthView } from './growth';
 // Ledger order is authoritative even if a rule change and an award share a timestamp.
 export function frames(view: GrowthView, id?: string) {
   const rules = view.versions ?? [];
@@ -17,7 +17,7 @@ export function frames(view: GrowthView, id?: string) {
   const apply = (entry: (typeof entries)[number]) => {
     const a = sums.get(entry.student) ?? { total: 0, balance: 0 };
     a.balance += entry.amount;
-    if (entry.source !== 'exchange') a.total += entry.amount;
+    if (affectsGrowth(entry)) a.total += entry.amount;
     sums.set(entry.student, a);
   };
   let offset = 0;
